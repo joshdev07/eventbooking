@@ -1,0 +1,54 @@
+{
+	email {$ACME_EMAIL}
+}
+
+# One host serves the web app, the API under /v1 and the association files.
+# Automatic TLS via Let's Encrypt. Association files are proxied, never redirected (4.8).
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		-Server
+	}
+
+	handle /.well-known/apple-app-site-association {
+		reverse_proxy api:3000
+	}
+	handle /.well-known/assetlinks.json {
+		reverse_proxy api:3000
+	}
+	handle /v1/* {
+		reverse_proxy api:3000
+	}
+
+	# Static web export (Expo Router, output "static"): dynamic segments are exported as [param].html
+	handle {
+		root * /srv/web
+		@invite path_regexp ^/i/[^/]+/?$
+		rewrite @invite "/i/[token].html"
+		@ticket path_regexp ^/t/[^/]+/?$
+		rewrite @ticket "/t/[token].html"
+		try_files {path} {path}.html {path}/index.html /+not-found.html
+		header /_expo/* Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	log {
+		output stdout
+		format filter {
+			wrap json
+			# Invite and ticket tokens are in the path: never log them (4.3)
+			fields {
+				request>uri regexp "(/(?:i|t|invites)/)[^/?]+" "${1}:token"
+				request>headers>Authorization delete
+				request>headers>X-Invite-Token delete
+				request>headers>Cookie delete
+				request>remote_ip ip_mask 16 32
+			}
+		}
+	}
+}

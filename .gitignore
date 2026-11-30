@@ -1,0 +1,34 @@
+node_modules/
+dist/
+build/
+coverage/
+*.log
+.DS_Store
+
+# env and secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+credentials.json
+google-services.json
+GoogleService-Info.plist
+
+# expo
+.expo/
+apps/app/dist/
+apps/app/web-build/
+apps/app/ios/
+apps/app/android/
+apps/app/expo-env.d.ts
+
+# backups
+infra/backup/out/
+*.dump
+*.sql.gz
+*.age

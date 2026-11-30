@@ -1,0 +1,136 @@
+import { useMemo, useState } from 'react';
+import { Linking, View } from 'react-native';
+import { ApiRequestError, apiFetch } from '@/api/client';
+import type { InviteDto, RegistrationDto } from '@/api/types';
+import { Button, Checkbox, Choice, ErrorText, LinkButton, Stepper, Text, TextField } from '@/components/ui';
+import { PROFILE_FIELDS, type ProfileFieldKey } from '@/config/profileFields';
+import { useI18n } from '@/i18n/I18nProvider';
+import { formatDay } from '@/lib/format';
+import { useTheme } from '@/theme/ThemeProvider';
+
+interface Props {
+  token: string;
+  invite: InviteDto;
+  /** Called after a successful save; the parent reloads the invitation. */
+  onSaved: (reg: RegistrationDto) => void;
+  /** Called when the server says the data is outdated (day full, privacy text changed). */
+  onStale: () => void;
+  onCancelEdit?: () => void;
+}
+
+export function RegistrationForm({ token, invite, onSaved, onStale, onCancelEdit }: Props) {
+  const { t, locale } = useI18n();
+  const { theme } = useTheme();
+  const editing = !!invite.registration;
+
+  const [profile, setProfile] = useState<Record<ProfileFieldKey, string>>(() => ({
+    first_name: invite.guest.first_name ?? '',
+    last_name: invite.guest.last_name ?? '',
+    company: invite.guest.company ?? '',
+    job_title: invite.guest.job_title ?? '',
+  }));
+
+  const initialDay = useMemo(() => {
+    if (invite.registration) return invite.registration.event_day_id;
+    const preferred = invite.days.find((d) => d.day === invite.guest.preferred_day && d.open);
+    if (preferred) return preferred.event_day_id;
+    const open = invite.days.filter((d) => d.open);
+    return open.length === 1 ? open[0]!.event_day_id : null;
+  }, [invite]);
+
+  const [dayId, setDayId] = useState<string | null>(initialDay);
+  const [companions, setCompanions] = useState(Math.max(0, (invite.registration?.party_size ?? 1) - 1));
+  const [consent, setConsent] = useState(false);
+  const [errors, setErrors] = useState<{ day?: string; consent?: string; form?: string }>({});
+  const [busy, setBusy] = useState(false);
+
+  const dayOptions = invite.days.map((d) => {
+    const own = d.event_day_id === invite.registration?.event_day_id;
+    return {
+      value: d.event_day_id,
+      label: d.label ? `${d.label} · ${formatDay(d.day, locale)}` : formatDay(d.day, locale),
+      detail: d.open || own ? t('form.dayFree', { free: d.free }) : t('form.dayFull'),
+      disabled: !d.open && !own,
+    };
+  });
+
+  const submit = async () => {
+    const next: typeof errors = {};
+    if (!dayId) next.day = t('form.errorDay');
+    if (!consent) next.consent = t('form.errorConsent');
+    setErrors(next);
+    if (next.day || next.consent) return;
+
+    setBusy(true);
+    try {
+      const reg = await apiFetch<RegistrationDto>(`/v1/public/invites/${token}/registration`, {
+        method: 'PUT',
+        body: {
+          event_day_id: dayId,
+          party_size: 1 + companions,
+          profile: Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, profile[f.key].trim() || null])),
+          consent: { accepted: true, privacy_version: invite.event.privacy_version ?? '' },
+          locale,
+        },
+      });
+      onSaved(reg);
+    } catch (e) {
+      if (e instanceof ApiRequestError) {
+        if (e.code === 'day_full') {
+          setErrors({ day: t('form.errorDayFull') });
+          onStale();
+        } else if (e.code === 'registration_closed') {
+          setErrors({ form: t('form.errorClosed') });
+          onStale();
+        } else if (e.code === 'consent_required') {
+          setConsent(false);
+          setErrors({ consent: t('form.errorConsent') });
+          onStale();
+        } else if (e.code === 'network_error') {
+          setErrors({ form: t('error.network') });
+        } else {
+          setErrors({ form: t('form.errorGeneric') });
+        }
+      } else {
+        setErrors({ form: t('form.errorGeneric') });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: theme.space(2) }}>
+      <Text variant="heading">{t('form.heading')}</Text>
+      {PROFILE_FIELDS.map((f) => (
+        <TextField
+          key={f.key}
+          label={t(f.label)}
+          value={profile[f.key]}
+          onChangeText={(v) => setProfile((p) => ({ ...p, [f.key]: v }))}
+          autoComplete={f.autoComplete}
+          maxLength={f.maxLength}
+        />
+      ))}
+      <TextField label={t('form.email')} value={invite.guest.email} editable={false} hint={t('form.emailHint')} />
+      <Choice label={t('form.day')} value={dayId} options={dayOptions} onChange={setDayId} error={errors.day} />
+      {invite.event.companions_max > 0 ? (
+        <Stepper
+          label={t('form.companions')}
+          value={companions}
+          min={0}
+          max={invite.event.companions_max}
+          onChange={setCompanions}
+          hint={t('form.companionsHint', { max: invite.event.companions_max })}
+        />
+      ) : null}
+      <Checkbox label={t('form.consent')} checked={consent} onChange={setConsent} error={errors.consent} />
+      {invite.event.privacy_url ? (
+        <LinkButton label={t('form.privacyLink')} onPress={() => void Linking.openURL(invite.event.privacy_url!)} />
+      ) : null}
+      {errors.form ? <ErrorText>{errors.form}</ErrorText> : null}
+      <Button label={editing ? t('form.save') : t('form.submit')} onPress={submit} busy={busy} />
+      {onCancelEdit ? <Button label={t('form.cancelEdit')} variant="secondary" onPress={onCancelEdit} /> : null}
+    </View>
+  );
+}

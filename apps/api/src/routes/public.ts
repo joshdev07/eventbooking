@@ -1,0 +1,114 @@
+/**
+ * Guest endpoints (briefing 4.6). The invite token in the path is the credential.
+ * Only the guest's own data is returned; other guests are never visible.
+ */
+import type { FastifyInstance } from 'fastify';
+import { CodeResolveRequest } from '@event-pass/schema';
+import { normalizeInviteCode } from '@event-pass/schema/constants';
+import { ApiError } from '../lib/errors.js';
+import { writeAudit } from '../lib/audit.js';
+import { getEventById } from '../services/events.js';
+import {
+  activeRegistration,
+  cancelRegistration,
+  dayAvailability,
+  findGuestByToken,
+  putRegistration,
+  registrationView,
+} from '../services/registrations.js';
+
+type TokenParams = { invite_token: string };
+const MINUTE = 60_000;
+
+export async function publicRoutes(app: FastifyInstance): Promise<void> {
+  const limits = app.config.rateLimits;
+
+  app.get<{ Params: TokenParams }>('/v1/public/invites/:invite_token', async (req, reply) => {
+    const guest = await findGuestByToken(app.db, req.params.invite_token);
+    const event = await getEventById(app.db, guest.event_id);
+    if (!event) throw new ApiError(404, 'invalid_invite', 'This invitation link is not valid.');
+    const [days, reg] = await Promise.all([dayAvailability(app.db, event), activeRegistration(app.db, guest.id)]);
+    reply.header('Cache-Control', 'no-store');
+    return {
+      event: {
+        slug: event.slug,
+        name: event.name,
+        location_text: event.location_text,
+        theme: event.theme,
+        privacy_url: event.privacy_url,
+        privacy_version: event.privacy_version,
+        companions_max: event.companions_max,
+        registration_open: event.registration_open,
+        qr_released: !!event.qr_released_at && event.qr_released_at.getTime() <= Date.now(),
+      },
+      guest: {
+        first_name: guest.first_name,
+        last_name: guest.last_name,
+        company: guest.company,
+        job_title: guest.job_title,
+        email: guest.email,
+        locale: guest.locale,
+        preferred_day: guest.preferred_day,
+      },
+      days,
+      registration: reg ? registrationView(reg) : null,
+    };
+  });
+
+  app.post('/v1/public/code/resolve', async (req, reply) => {
+    // Count every attempt (valid or not) so guessing is limited per IP and globally (6.4, T-06).
+    app.rateLimiter.enforce([
+      { key: `code:ip:${req.ip}`, limit: limits.codeResolvePerIpPerMinute, windowMs: MINUTE },
+      { key: 'code:global', limit: limits.codeResolveGlobalPerMinute, windowMs: MINUTE },
+    ]);
+    const body = CodeResolveRequest.parse(req.body);
+    const code = normalizeInviteCode(body.code);
+    const notValid = new ApiError(404, 'invalid_code', 'This code is not valid.');
+    if (!code) throw notValid;
+    const { rows } = await app.db.query<{ invite_token: string; id: string }>(
+      `SELECT g.id, g.invite_token FROM guests g JOIN events e ON e.id = g.event_id
+       WHERE e.slug = $1 AND g.invite_code = $2 AND g.deleted_at IS NULL`,
+      [body.event_slug, code],
+    );
+    if (!rows[0]) throw notValid;
+    await writeAudit(app.db, { actorType: 'guest', actorId: rows[0].id, action: 'invite.code_resolved', objectType: 'guest', objectId: rows[0].id });
+    reply.header('Cache-Control', 'no-store');
+    return { invite_token: rows[0].invite_token };
+  });
+
+  app.put<{ Params: TokenParams }>('/v1/public/invites/:invite_token/registration', async (req, reply) => {
+    app.rateLimiter.enforce([
+      { key: `reg:${req.params.invite_token.slice(0, 64)}`, limit: limits.registrationPerTokenPerMinute, windowMs: MINUTE },
+    ]);
+    const result = await putRegistration(app.db, req.params.invite_token, req.body);
+    reply.header('Cache-Control', 'no-store');
+    return reply.code(result.created ? 201 : 200).send(registrationView(result.registration));
+  });
+
+  app.delete<{ Params: TokenParams }>('/v1/public/invites/:invite_token/registration', async (req, reply) => {
+    app.rateLimiter.enforce([
+      { key: `reg:${req.params.invite_token.slice(0, 64)}`, limit: limits.registrationPerTokenPerMinute, windowMs: MINUTE },
+    ]);
+    await cancelRegistration(app.db, req.params.invite_token);
+    return reply.code(204).send();
+  });
+
+  app.get<{ Params: TokenParams }>('/v1/public/invites/:invite_token/ticket', async (req, reply) => {
+    const guest = await findGuestByToken(app.db, req.params.invite_token);
+    const event = await getEventById(app.db, guest.event_id);
+    if (!event) throw new ApiError(404, 'invalid_invite', 'This invitation link is not valid.');
+    const reg = await activeRegistration(app.db, guest.id);
+    if (!reg) throw new ApiError(404, 'no_registration', 'There is no active registration.');
+    if (!event.qr_released_at || event.qr_released_at.getTime() > Date.now()) {
+      throw new ApiError(403, 'qr_not_released', 'The QR code has not been released yet.');
+    }
+    reply.header('Cache-Control', 'no-store');
+    return {
+      qr_text: `${app.config.appOrigin}/t/${reg.ticket_token}`,
+      name: [guest.first_name, guest.last_name].filter(Boolean).join(' '),
+      company: guest.company,
+      day: reg.day,
+      party_size: reg.party_size,
+    };
+  });
+}

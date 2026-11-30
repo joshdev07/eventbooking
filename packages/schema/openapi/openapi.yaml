@@ -1,0 +1,1117 @@
+openapi: 3.1.0
+info:
+  title: Event Pass API
+  version: 1.0.0-draft.3
+  summary: Guest registration, QR tickets, door check-in and adapter API.
+  description: |
+    Source of truth for the REST API v1 (briefing 4.6). Status: **M0 draft**. Only
+    `/v1/health` and the well-known files are implemented in M0; everything else
+    lands in M1 (guest, admin, CSV) and M2 (ticket, staff).
+
+    Conventions: JSON, UTF-8, `snake_case`, UTC timestamps in ISO 8601, ids are uuid.
+    All errors use the `Error` shape. No customer-specific logic.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://{app_domain}
+    variables:
+      app_domain:
+        default: localhost
+        description: OPEN-2, the API is served under /v1 on the app domain.
+tags:
+  - name: system
+    description: Health and operations.
+  - name: public
+    description: Guest endpoints. The invite token is the credential.
+  - name: staff
+    description: Door team endpoints. Bearer staff session token from /v1/staff/login.
+  - name: admin
+    description: Admin and adapter endpoints. Bearer API key (ek_live_...) with scopes.
+
+security: []
+
+paths:
+  /v1/health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Health check (uptime monitor)
+      responses:
+        '200':
+          description: Service and database are up.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Database not reachable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  # ---------------------------------------------------------------- public
+  /v1/public/invites/{invite_token}:
+    parameters:
+      - $ref: '#/components/parameters/InviteToken'
+    get:
+      tags: [public]
+      operationId: getInvite
+      summary: Resolve an invitation (event, own guest data, days, own registration)
+      description: Malformed and unknown tokens get the same 404 response and similar timing (T-04).
+      responses:
+        '200':
+          description: Invitation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invite' }
+        '404': { $ref: '#/components/responses/InvalidInvite' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/public/code/resolve:
+    post:
+      tags: [public]
+      operationId: resolveCode
+      summary: Exchange the 8-char access code for the invite token
+      description: Case insensitive, hyphen optional. Rate limited per IP and globally. Never reveals whether a code exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_slug, code]
+              properties:
+                event_slug: { type: string, examples: [open-house-2027] }
+                code: { type: string, examples: [ABCD-EFGH] }
+      responses:
+        '200':
+          description: Code valid.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invite_token]
+                properties:
+                  invite_token: { $ref: '#/components/schemas/Token' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '404':
+          description: '`invalid_code`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/public/invites/{invite_token}/registration:
+    parameters:
+      - $ref: '#/components/parameters/InviteToken'
+    put:
+      tags: [public]
+      operationId: putRegistration
+      summary: Create or change the guest's registration (race-safe capacity check)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistrationRequest' }
+      responses:
+        '200':
+          description: Registration updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registration' }
+        '201':
+          description: Registration created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registration' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '404': { $ref: '#/components/responses/InvalidInvite' }
+        '409':
+          description: '`day_full`, `registration_closed`, or `conflict` (already checked in)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: '`consent_required` or `party_size_invalid` (above companions_max + 1)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [public]
+      operationId: cancelRegistration
+      summary: Cancel the registration and free the places
+      responses:
+        '204': { description: Cancelled. }
+        '404':
+          description: '`invalid_invite` or `no_registration`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/public/invites/{invite_token}/ticket:
+    parameters:
+      - $ref: '#/components/parameters/InviteToken'
+    get:
+      tags: [public]
+      operationId: getTicket
+      summary: QR ticket (only after the event's qr_released_at)
+      responses:
+        '200':
+          description: Ticket.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+        '403':
+          description: '`qr_not_released`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: '`invalid_invite` or `no_registration`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ---------------------------------------------------------------- staff
+  /v1/staff/login:
+    post:
+      tags: [staff]
+      operationId: staffLogin
+      summary: Log in with the event PIN (lock 15 min after 5 failures)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_slug, pin]
+              properties:
+                event_slug: { type: string }
+                pin: { type: string, pattern: '^\d{6,8}$' }
+                device_label: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Session created (12 h).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at, event, days]
+                properties:
+                  token: { type: string, description: 'Opaque bearer token, shown once.' }
+                  expires_at: { type: string, format: date-time }
+                  event:
+                    type: object
+                    properties:
+                      slug: { type: string }
+                      name: { type: string }
+                      location_text: { type: [string, 'null'] }
+                      timezone: { type: string, examples: [Europe/Berlin] }
+                      theme: { $ref: '#/components/schemas/Theme' }
+                      today: { type: string, format: date, description: Current date in the event timezone. }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        event_day_id: { type: string, format: uuid }
+                        day: { type: string, format: date }
+                        label: { type: [string, 'null'] }
+                        capacity: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '423':
+          description: '`pin_locked`, with `Retry-After`. Also returned for the correct PIN while locked.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/staff/logout:
+    post:
+      tags: [staff]
+      operationId: staffLogout
+      summary: End this staff session
+      security: [{ staffSession: [] }]
+      responses:
+        '204': { description: Session ended. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/staff/scan:
+    post:
+      tags: [staff]
+      operationId: staffScan
+      summary: Check in by QR text. 200 for every valid attempt; `result` decides green/red.
+      security: [{ staffSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_day_id, qr_text]
+              properties:
+                event_day_id: { type: string, format: uuid }
+                qr_text: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Scan result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScanResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Unknown event day.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/staff/checkins:
+    post:
+      tags: [staff]
+      operationId: staffManualCheckin
+      summary: Manual admit after name search (method = manual)
+      security: [{ staffSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registration_id, method]
+              properties:
+                registration_id: { type: string, format: uuid }
+                method: { type: string, const: manual }
+                event_day_id: { type: string, format: uuid, description: The day selected at the door; a registration for another day gives `wrong_day`. }
+      responses:
+        '200':
+          description: Same shape as scan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScanResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/staff/checkins/{checkin_id}/undo:
+    post:
+      tags: [staff]
+      operationId: staffUndoCheckin
+      summary: Undo a check-in (keeps an audit entry)
+      security: [{ staffSession: [] }]
+      parameters:
+        - name: checkin_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 200, examples: [mis-scan] }
+      responses:
+        '200':
+          description: Undone.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checkin_id: { type: string, format: uuid }
+                  undone_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/staff/guests:
+    get:
+      tags: [staff]
+      operationId: staffSearchGuests
+      summary: Name/company search for manual fallback (max 20 rows, door data only)
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: event_day_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+      responses:
+        '200':
+          description: Matches.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      properties:
+                        registration_id: { type: string, format: uuid }
+                        name: { type: string }
+                        company: { type: [string, 'null'] }
+                        party_size: { type: integer }
+                        status: { type: string, enum: [registered, checked_in, cancelled] }
+                        checkin_id: { type: [string, 'null'], format: uuid, description: 'Active check-in, for undo.' }
+                        checked_in_at: { type: [string, 'null'], format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/staff/overview:
+    get:
+      tags: [staff]
+      operationId: staffOverview
+      summary: Live overview for a day (poll every few seconds)
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: event_day_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Counts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Overview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/staff/export/day.csv:
+    get:
+      tags: [staff]
+      operationId: staffDayExport
+      summary: Day list as CSV for a printed fallback
+      security: [{ staffSession: [] }]
+      parameters:
+        - { name: event_day_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: CSV, UTF-8 with BOM, `;` separated.
+          content:
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------------------------------------------------------------- admin
+  /v1/admin/events:
+    post:
+      tags: [admin]
+      operationId: adminCreateEvent
+      summary: Create an event
+      security: [{ apiKey: ['events:write'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventConfig' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventAdmin' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/admin/events/{event_id}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    patch:
+      tags: [admin]
+      operationId: adminUpdateEvent
+      summary: Update event config (theme, qr_released_at, registration_open, companions_max, ...)
+      security: [{ apiKey: ['events:write'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventConfigPatch' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventAdmin' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/admin/events/{event_id}/days/{day}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - name: day
+        in: path
+        required: true
+        schema: { type: string, format: date }
+    put:
+      tags: [admin]
+      operationId: adminUpsertDay
+      summary: Create or update an event day and its capacity (headcount)
+      security: [{ apiKey: ['events:write'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventDayConfig' }
+      responses:
+        '200':
+          description: Upserted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DayAvailability' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/guests:import:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: adminImportGuests
+      summary: Bulk upsert guests (JSON or CSV). Key external_id, else email (case insensitive).
+      description: Existing guests keep token and code. Rejects are reported per row, never silently dropped.
+      security: [{ apiKey: ['guests:write'] }]
+      parameters:
+        - { name: dry_run, in: query, required: false, schema: { type: boolean, default: false }, description: For the CSV form. }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [guests]
+              properties:
+                dry_run: { type: boolean, default: false }
+                guests:
+                  type: array
+                  items: { $ref: '#/components/schemas/GuestImportRow' }
+          text/csv:
+            schema:
+              type: string
+              description: Same fields as columns, UTF-8, `;` or `,` auto-detected, BOM tolerated.
+      responses:
+        '200':
+          description: Import report.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportReport' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/guests:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminListGuests
+      summary: Paged guest list
+      security: [{ apiKey: ['guests:read'] }]
+      parameters:
+        - $ref: '#/components/parameters/UpdatedSince'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/GuestAdmin' } }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/registrations:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminListRegistrations
+      summary: Registrations with status
+      security: [{ apiKey: ['guests:read'] }]
+      parameters:
+        - $ref: '#/components/parameters/UpdatedSince'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RegistrationAdmin' } }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/checkins:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminListCheckins
+      summary: Check-ins including undone ones
+      security: [{ apiKey: ['checkins:read'] }]
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time } }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/CheckinAdmin' } }
+                  next_cursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/changes:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminChanges
+      summary: Changes feed (outbox) for polling adapters
+      security: [{ apiKey: ['guests:read'] }]
+      parameters:
+        - { name: after_seq, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: Items after `after_seq`, ascending.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_after_seq]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Change' } }
+                  next_after_seq: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/export/registrations.csv:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminExportRegistrations
+      summary: Full CSV export (no tokens, formula injection guarded)
+      description: |
+        UTF-8 with BOM, `;`, header row. Columns:
+        `external_id;email;first_name;last_name;company;job_title;segment;day;party_size;registration_status;registered_at;checked_in;checked_in_at;checked_in_party_size`.
+        Times in Europe/Berlin, ISO 8601 with offset.
+      security: [{ apiKey: ['exports:read'] }]
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/export/links.csv:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminExportLinks
+      summary: Invitation links for the customer's mail merge
+      description: Columns `external_id;email;invite_link;invite_code`.
+      security: [{ apiKey: ['links:read'] }]
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/staff-access:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: adminStaffAccess
+      summary: Create or rotate a door PIN (rotation ends its sessions)
+      security: [{ apiKey: ['events:write'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label, pin]
+              properties:
+                label: { type: string, examples: [door team] }
+                pin: { type: string, pattern: '^\d{6,8}$' }
+      responses:
+        '200':
+          description: Created or rotated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  label: { type: string }
+                  rotated: { type: boolean }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/purge:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: adminPurge
+      summary: Delete the event's personal data (briefing 8.5); keeps counts only
+      security: [{ apiKey: ['purge:write'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_slug]
+              properties:
+                confirm_slug: { type: string, description: Must equal the event slug. }
+                guest:
+                  type: object
+                  description: Optional. Purge a single guest (data subject request, 8.6).
+                  properties:
+                    external_id: { type: string }
+                    email: { type: string, format: email }
+      responses:
+        '200':
+          description: Counts of deleted rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: { type: integer }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    staffSession:
+      type: http
+      scheme: bearer
+      description: Opaque staff session token (12 h).
+    apiKey:
+      type: http
+      scheme: bearer
+      description: 'API key `ek_live_...`; scopes: events:write, guests:read, guests:write, checkins:read, exports:read, links:read, purge:write.'
+
+  parameters:
+    InviteToken:
+      name: invite_token
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Token' }
+    EventId:
+      name: event_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UpdatedSince:
+      name: updated_since
+      in: query
+      required: false
+      schema: { type: string, format: date-time }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 500, default: 500 }
+
+  responses:
+    ValidationFailed:
+      description: '`validation_failed`'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or invalid credentials.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Credentials lack the required scope or event.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflict.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InvalidInvite:
+      description: '`invalid_invite`, same body for malformed and unknown tokens.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: '`rate_limited`, with `Retry-After` header.'
+      headers:
+        Retry-After:
+          schema: { type: integer }
+          description: Seconds.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              enum: [validation_failed, unauthorized, forbidden, not_found, invalid_invite, invalid_code, day_full,
+                     registration_closed, consent_required, party_size_invalid, qr_not_released, no_registration,
+                     pin_locked, rate_limited, conflict, internal_error]
+            message: { type: string }
+            request_id: { type: string }
+            details: {}
+      examples:
+        - error: { code: day_full, message: This day is fully booked., request_id: 0192a1c2-0000-7000-8000-00000000abcd }
+
+    Health:
+      type: object
+      required: [status, db, version]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        db: { type: string, enum: [ok, error] }
+        version: { type: string }
+
+    Token:
+      type: string
+      description: 128-bit random, Crockford base32, 26 chars.
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+
+    Locale:
+      type: string
+      enum: [de, en]
+
+    Theme:
+      type: object
+      additionalProperties: false
+      properties:
+        logo_url: { type: string, format: uri }
+        colors:
+          type: object
+          additionalProperties: false
+          properties:
+            primary: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            accent: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            text: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            surface: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            line: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        font: { type: string }
+        texts:
+          type: object
+          properties:
+            de: { type: object, additionalProperties: { type: string } }
+            en: { type: object, additionalProperties: { type: string } }
+
+    EventPublic:
+      type: object
+      required: [slug, name, theme, companions_max, registration_open, qr_released]
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        location_text: { type: [string, 'null'] }
+        theme: { $ref: '#/components/schemas/Theme' }
+        privacy_url: { type: [string, 'null'] }
+        privacy_version: { type: [string, 'null'] }
+        companions_max: { type: integer, minimum: 0, maximum: 3 }
+        registration_open: { type: boolean }
+        qr_released: { type: boolean }
+
+    EventConfig:
+      type: object
+      required: [slug, name]
+      properties:
+        slug: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}$' }
+        name: { type: string }
+        location_text: { type: [string, 'null'] }
+        timezone: { type: string, default: Europe/Berlin }
+        theme: { $ref: '#/components/schemas/Theme' }
+        privacy_url: { type: [string, 'null'], format: uri }
+        privacy_version: { type: [string, 'null'] }
+        companions_max: { type: integer, minimum: 0, maximum: 3, default: 0 }
+        max_days_per_guest: { type: integer, minimum: 1, default: 1 }
+        registration_open: { type: boolean, default: true }
+        qr_released_at: { type: [string, 'null'], format: date-time }
+        retention_delete_after: { type: [string, 'null'], format: date }
+
+    EventConfigPatch:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string }
+        location_text: { type: [string, 'null'] }
+        theme: { $ref: '#/components/schemas/Theme' }
+        privacy_url: { type: [string, 'null'], format: uri }
+        privacy_version: { type: [string, 'null'] }
+        companions_max: { type: integer, minimum: 0, maximum: 3 }
+        max_days_per_guest: { type: integer, minimum: 1 }
+        registration_open: { type: boolean }
+        qr_released_at: { type: [string, 'null'], format: date-time }
+        retention_delete_after: { type: [string, 'null'], format: date }
+
+    EventAdmin:
+      allOf:
+        - $ref: '#/components/schemas/EventConfig'
+        - type: object
+          required: [id, created_at, updated_at]
+          properties:
+            id: { type: string, format: uuid }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+
+    EventDayConfig:
+      type: object
+      properties:
+        label: { type: [string, 'null'] }
+        capacity: { type: integer, minimum: 0, default: 200, description: Headcount (guest + companions). }
+        registration_closed: { type: boolean, default: false }
+        doors_open: { type: [string, 'null'], pattern: '^\d{2}:\d{2}$' }
+        doors_close: { type: [string, 'null'], pattern: '^\d{2}:\d{2}$' }
+
+    DayAvailability:
+      type: object
+      required: [event_day_id, day, capacity, free, open]
+      properties:
+        event_day_id: { type: string, format: uuid }
+        day: { type: string, format: date }
+        label: { type: [string, 'null'] }
+        capacity: { type: integer }
+        free: { type: integer }
+        open: { type: boolean }
+
+    GuestSelf:
+      type: object
+      properties:
+        first_name: { type: [string, 'null'] }
+        last_name: { type: [string, 'null'] }
+        company: { type: [string, 'null'] }
+        job_title: { type: [string, 'null'] }
+        email: { type: string, format: email }
+        locale: { $ref: '#/components/schemas/Locale' }
+        preferred_day: { type: [string, 'null'], format: date, description: Hint from the landing page data (OPEN-8). }
+
+    Invite:
+      type: object
+      required: [event, guest, days, registration]
+      properties:
+        event: { $ref: '#/components/schemas/EventPublic' }
+        guest: { $ref: '#/components/schemas/GuestSelf' }
+        days:
+          type: array
+          items: { $ref: '#/components/schemas/DayAvailability' }
+        registration:
+          oneOf:
+            - $ref: '#/components/schemas/Registration'
+            - type: 'null'
+
+    RegistrationRequest:
+      type: object
+      required: [event_day_id, party_size, consent]
+      properties:
+        event_day_id: { type: string, format: uuid }
+        party_size: { type: integer, minimum: 1, maximum: 4 }
+        profile:
+          type: object
+          properties:
+            first_name: { type: [string, 'null'] }
+            last_name: { type: [string, 'null'] }
+            company: { type: [string, 'null'] }
+            job_title: { type: [string, 'null'] }
+        consent:
+          type: object
+          required: [accepted, privacy_version]
+          properties:
+            accepted: { type: boolean }
+            privacy_version: { type: string }
+        locale: { $ref: '#/components/schemas/Locale' }
+
+    Registration:
+      type: object
+      required: [id, event_day_id, day, party_size, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_day_id: { type: string, format: uuid }
+        day: { type: string, format: date }
+        party_size: { type: integer }
+        status: { type: string, enum: [confirmed, cancelled] }
+        created_at: { type: string, format: date-time }
+
+    Ticket:
+      type: object
+      required: [qr_text, name, day, party_size]
+      properties:
+        qr_text: { type: string, description: 'https://<APP_DOMAIN>/t/{ticket_token}' }
+        name: { type: string }
+        company: { type: [string, 'null'] }
+        day: { type: string, format: date }
+        party_size: { type: integer }
+
+    ScanResult:
+      type: object
+      required: [result, color]
+      properties:
+        result: { type: string, enum: [ok, already_checked_in, wrong_day, invalid, cancelled, day_full] }
+        color: { type: string, enum: [green, red] }
+        message: { type: string }
+        checkin_id: { type: string, format: uuid }
+        first_checkin_at: { type: string, format: date-time }
+        valid_day: { type: string, format: date, description: For wrong_day. }
+        guest:
+          type: object
+          properties:
+            name: { type: string }
+            company: { type: [string, 'null'] }
+        party_size: { type: integer }
+        day_counts:
+          type: object
+          properties:
+            capacity: { type: integer }
+            checked_in: { type: integer }
+
+    Overview:
+      type: object
+      required: [event_day_id, day, capacity, registered_headcount, checked_in_headcount, free_places]
+      properties:
+        event_day_id: { type: string, format: uuid }
+        day: { type: string, format: date }
+        capacity: { type: integer }
+        registered_headcount: { type: integer }
+        checked_in_headcount: { type: integer }
+        free_places: { type: integer }
+        last_checkin_at: { type: [string, 'null'], format: date-time }
+
+    GuestImportRow:
+      type: object
+      required: [email]
+      properties:
+        external_id: { type: [string, 'null'] }
+        email: { type: string, format: email }
+        first_name: { type: [string, 'null'] }
+        last_name: { type: [string, 'null'] }
+        company: { type: [string, 'null'] }
+        job_title: { type: [string, 'null'] }
+        locale: { $ref: '#/components/schemas/Locale' }
+        segment: { type: [string, 'null'] }
+        preferred_day: { type: [string, 'null'], format: date }
+
+    ImportReport:
+      type: object
+      required: [batch_id, rows_total, created, updated, rejected, rejects]
+      properties:
+        batch_id: { type: [string, 'null'], format: uuid, description: null for dry runs. }
+        dry_run: { type: boolean }
+        rows_total: { type: integer }
+        created: { type: integer }
+        updated: { type: integer }
+        unchanged: { type: integer, description: Matched an existing guest without any change. }
+        rejected: { type: integer }
+        rejects:
+          type: array
+          items:
+            type: object
+            required: [row, reason]
+            properties:
+              row: { type: integer, description: 1-based data row number. }
+              reason: { type: string, enum: [missing_email, invalid_email, duplicate_in_file, invalid_field, email_conflict], description: '`email_conflict`: the email already belongs to a guest with another external_id.' }
+              field: { type: string }
+
+    GuestAdmin:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        external_id: { type: [string, 'null'] }
+        email: { type: string, format: email }
+        first_name: { type: [string, 'null'] }
+        last_name: { type: [string, 'null'] }
+        company: { type: [string, 'null'] }
+        job_title: { type: [string, 'null'] }
+        locale: { $ref: '#/components/schemas/Locale' }
+        segment: { type: [string, 'null'] }
+        preferred_day: { type: [string, 'null'], format: date }
+        source: { type: string, enum: [csv, api, manual] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    RegistrationAdmin:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        guest_id: { type: string, format: uuid }
+        external_id: { type: [string, 'null'] }
+        day: { type: string, format: date }
+        party_size: { type: integer }
+        status: { type: string, enum: [confirmed, cancelled] }
+        consent_at: { type: string, format: date-time }
+        privacy_version: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        cancelled_at: { type: [string, 'null'], format: date-time }
+
+    CheckinAdmin:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        registration_id: { type: string, format: uuid }
+        external_id: { type: [string, 'null'] }
+        day: { type: string, format: date }
+        party_size: { type: integer }
+        method: { type: string, enum: [qr, manual] }
+        scanned_at: { type: string, format: date-time }
+        undone_at: { type: [string, 'null'], format: date-time }
+        undone_reason: { type: [string, 'null'] }
+
+    Change:
+      type: object
+      required: [seq, type, object_id, created_at, payload]
+      properties:
+        seq: { type: integer }
+        type:
+          type: string
+          enum: [guest.created, guest.updated, registration.confirmed, registration.cancelled, checkin.created, checkin.undone]
+        object_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        payload: { type: object }

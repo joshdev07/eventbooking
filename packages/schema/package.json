@@ -1,0 +1,42 @@
+{
+  "name": "@event-pass/schema",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared contract: constants, zod schemas and OpenAPI 3.1 definition (source of truth).",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./constants": {
+      "types": "./dist/constants.d.ts",
+      "default": "./dist/constants.js"
+    },
+    "./locale": {
+      "types": "./dist/locale.d.ts",
+      "default": "./dist/locale.js"
+    },
+    "./openapi.yaml": "./openapi/openapi.yaml"
+  },
+  "files": [
+    "dist",
+    "openapi"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "openapi:lint": "redocly lint openapi/openapi.yaml",
+    "openapi:types": "openapi-typescript openapi/openapi.yaml -o src/openapi.d.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.85.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
