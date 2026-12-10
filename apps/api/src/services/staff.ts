@@ -209,7 +209,8 @@ async function admit(
     // Lock the scanned day: check-ins of one day are decided one after another (door safeguard).
     const day = await requireStaffDay(c, staff, eventDayId, true);
     const reg = await find(c);
-    if (!reg || reg.event_id !== staff.eventId) return red('invalid', 'Not a valid ticket for this event.');
+    if (!reg) return red('invalid', 'Not a valid ticket for this event.');
+    if (reg.event_id !== staff.eventId) return red('invalid', 'This ticket is for another event. Sign in to that event to scan it.');
 
     const guest = { name: [reg.first_name, reg.last_name].filter(Boolean).join(' '), company: reg.company };
     if (reg.status === 'cancelled') return red('cancelled', 'This registration was cancelled.', { guest, party_size: reg.party_size });
@@ -320,11 +321,58 @@ export async function undoCheckin(db: Db, staff: StaffPrincipal, checkinId: stri
 
 // ---------------------------------------------------------------- search, overview, day list
 
-export async function searchGuests(db: Queryable, staff: StaffPrincipal, eventDayId: string, q: string) {
+export const GUEST_PAGE_DEFAULT = 25;
+export const GUEST_PAGE_MAX = 50;
+
+interface GuestCursor { l: string; f: string; id: string }
+
+function encodeCursor(c: GuestCursor): string {
+  return Buffer.from(JSON.stringify(c), 'utf8').toString('base64url');
+}
+
+function decodeCursor(raw: string): GuestCursor {
+  try {
+    const c = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as GuestCursor;
+    if (typeof c.l === 'string' && typeof c.f === 'string' && typeof c.id === 'string'
+      && /^[0-9a-f-]{36}$/i.test(c.id)) return c;
+  } catch {
+    /* fall through */
+  }
+  throw new ApiError(400, 'validation_failed', 'Invalid cursor.');
+}
+
+/**
+ * Guest list of one day for the door, page by page (keyset pagination: no OFFSET, so every page
+ * costs the same). Without `q` all guests of the day are listed A-Z; with `q` (2+ characters)
+ * only names/companies that match.
+ */
+export async function searchGuests(
+  db: Queryable,
+  staff: StaffPrincipal,
+  eventDayId: string,
+  q: string | undefined,
+  opts: { limit?: number; cursor?: string } = {},
+) {
   await requireStaffDay(db, staff, eventDayId);
-  const term = q.trim();
-  if (term.length < 2) throw new ApiError(400, 'validation_failed', 'Search needs at least 2 characters.');
-  const like = `%${term.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  const term = (q ?? '').trim();
+  if (term.length === 1) throw new ApiError(400, 'validation_failed', 'Search needs at least 2 characters.');
+  const limit = Math.min(GUEST_PAGE_MAX, Math.max(1, opts.limit ?? GUEST_PAGE_DEFAULT));
+  const cursor = opts.cursor ? decodeCursor(opts.cursor) : null;
+
+  const params: unknown[] = [eventDayId];
+  let filter = '';
+  if (term) {
+    params.push(`%${term.replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
+    const p = `$${params.length}`;
+    filter += ` AND (concat_ws(' ', g.first_name, g.last_name) ILIKE ${p} OR concat_ws(' ', g.last_name, g.first_name) ILIKE ${p} OR g.company ILIKE ${p})`;
+  }
+  if (cursor) {
+    params.push(cursor.l, cursor.f, cursor.id);
+    const n = params.length;
+    filter += ` AND (coalesce(g.last_name, ''), coalesce(g.first_name, ''), r.id) > ($${n - 2}::text, $${n - 1}::text, $${n}::uuid)`;
+  }
+  params.push(limit + 1);
+
   const { rows } = await db.query<{
     registration_id: string; first_name: string | null; last_name: string | null; company: string | null;
     party_size: number; status: string; checkin_id: string | null; checked_in_at: Date | null;
@@ -334,16 +382,21 @@ export async function searchGuests(db: Queryable, staff: StaffPrincipal, eventDa
      FROM registrations r JOIN guests g ON g.id = r.guest_id
      LEFT JOIN checkins c ON c.registration_id = r.id AND c.undone_at IS NULL
      WHERE r.event_day_id = $1 AND g.deleted_at IS NULL
-       AND (concat_ws(' ', g.first_name, g.last_name) ILIKE $2 OR concat_ws(' ', g.last_name, g.first_name) ILIKE $2 OR g.company ILIKE $2)
        -- a cancelled registration is only listed when the guest has no newer active one
        AND (r.status = 'confirmed' OR NOT EXISTS (
              SELECT 1 FROM registrations r2 WHERE r2.guest_id = r.guest_id AND r2.status = 'confirmed'))
-     ORDER BY g.last_name NULLS LAST, g.first_name NULLS LAST
-     LIMIT 20`,
-    [eventDayId, like],
+       ${filter}
+     ORDER BY coalesce(g.last_name, ''), coalesce(g.first_name, ''), r.id
+     LIMIT $${params.length}`,
+    params,
   );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
   return {
-    items: rows.map((r) => ({
+    next_cursor: rows.length > limit && last
+      ? encodeCursor({ l: last.last_name ?? '', f: last.first_name ?? '', id: last.registration_id })
+      : null,
+    items: page.map((r) => ({
       registration_id: r.registration_id,
       name: [r.first_name, r.last_name].filter(Boolean).join(' '),
       company: r.company,
@@ -353,6 +406,27 @@ export async function searchGuests(db: Queryable, staff: StaffPrincipal, eventDa
       checked_in_at: r.checked_in_at ? r.checked_in_at.toISOString() : null,
     })),
   };
+}
+
+/**
+ * Events a door team can sign in to (event picker before the PIN): only events with an active
+ * team PIN whose last day is not over yet (in the event timezone). Names and dates only.
+ */
+export async function listStaffEvents(db: Queryable) {
+  const { rows } = await db.query<{
+    slug: string; name: string; location_text: string | null; first_day: string; last_day: string;
+  }>(
+    `SELECT e.slug, e.name, e.location_text,
+            to_char(min(d.day), 'YYYY-MM-DD') AS first_day, to_char(max(d.day), 'YYYY-MM-DD') AS last_day
+     FROM events e
+     JOIN event_days d ON d.event_id = e.id
+     WHERE EXISTS (SELECT 1 FROM staff_access a WHERE a.event_id = e.id AND a.active)
+     GROUP BY e.id
+     HAVING max(d.day) >= (now() AT TIME ZONE e.timezone)::date
+     ORDER BY min(d.day), e.name
+     LIMIT 50`,
+  );
+  return { items: rows };
 }
 
 export async function overview(db: Queryable, staff: StaffPrincipal, eventDayId: string) {

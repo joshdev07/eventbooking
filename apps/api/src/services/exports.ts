@@ -4,7 +4,7 @@
  */
 import { formatInviteCode } from '@event-pass/schema/constants';
 import type { Queryable } from '../db.js';
-import { toCsv } from '../lib/csv.js';
+import { toCsv, type CsvSeparator } from '../lib/csv.js';
 import { isoInZone } from '../lib/time.js';
 
 export const REGISTRATION_COLUMNS = [
@@ -16,7 +16,7 @@ export const REGISTRATION_COLUMNS = [
  * One row per guest. The registration shown is the active one, else the latest cancelled one;
  * guests who never registered appear with status `not_registered` (they are lead data too).
  */
-export async function registrationsCsv(db: Queryable, eventId: string, timezone: string): Promise<string> {
+export async function registrationsCsv(db: Queryable, eventId: string, timezone: string, sep: CsvSeparator = ';'): Promise<string> {
   const { rows } = await db.query<{
     external_id: string | null; email: string; first_name: string | null; last_name: string | null;
     company: string | null; job_title: string | null; segment: string | null;
@@ -47,11 +47,12 @@ export async function registrationsCsv(db: Queryable, eventId: string, timezone:
       r.checked_in_at ? isoInZone(r.checked_in_at, timezone) : '',
       r.checked_in_party_size,
     ]),
+    sep,
   );
 }
 
 /** For the customer's mail merge: one personal link and code per guest. Contains credentials: admin only. */
-export async function linksCsv(db: Queryable, eventId: string, appOrigin: string): Promise<string> {
+export async function linksCsv(db: Queryable, eventId: string, appOrigin: string, sep: CsvSeparator = ';'): Promise<string> {
   const { rows } = await db.query<{ external_id: string | null; email: string; invite_token: string; invite_code: string }>(
     `SELECT external_id, email::text AS email, invite_token, invite_code FROM guests
      WHERE event_id = $1 AND deleted_at IS NULL ORDER BY created_at, id`,
@@ -60,5 +61,6 @@ export async function linksCsv(db: Queryable, eventId: string, appOrigin: string
   return toCsv(
     ['external_id', 'email', 'invite_link', 'invite_code'],
     rows.map((r) => [r.external_id, r.email, `${appOrigin}/i/${r.invite_token}`, formatInviteCode(r.invite_code)]),
+    sep,
   );
 }

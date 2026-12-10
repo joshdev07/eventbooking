@@ -1,0 +1,39 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "base": {
+      "node": "22.20.0",
+      "env": {
+        "APP_NAME": "Event Pass",
+        "APP_SCHEME": "eventpass",
+        "EXPO_PUBLIC_APP_SCHEME": "eventpass",
+        "EXPO_PUBLIC_EVENT_SLUG": "open-house-2027"
+      }
+    },
+    "preview": {
+      "extends": "base",
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "APP_DOMAIN": "staging.APP_DOMAIN_PLACEHOLDER",
+        "EXPO_PUBLIC_API_URL": "https://staging.APP_DOMAIN_PLACEHOLDER"
+      }
+    },
+    "production": {
+      "extends": "base",
+      "distribution": "store",
+      "channel": "production",
+      "autoIncrement": true,
+      "env": {
+        "APP_DOMAIN": "APP_DOMAIN_PLACEHOLDER",
+        "EXPO_PUBLIC_API_URL": "https://APP_DOMAIN_PLACEHOLDER"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

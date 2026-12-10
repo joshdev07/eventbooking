@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Button, Screen, Text } from '@/components/ui';
+import { Button, EmptyState, Screen } from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
 
 export default function NotFound() {
@@ -7,8 +7,9 @@ export default function NotFound() {
   const router = useRouter();
   return (
     <Screen>
-      <Text variant="heading">{t('notFound.heading')}</Text>
-      <Button label={t('notFound.back')} variant="secondary" onPress={() => router.replace('/')} />
+      <EmptyState icon="x" title={t('notFound.heading')}>
+        <Button label={t('notFound.back')} variant="secondary" onPress={() => router.replace('/')} />
+      </EmptyState>
     </Screen>
   );
 }

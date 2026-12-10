@@ -7,7 +7,7 @@ import { CodeResolveRequest } from '@event-pass/schema';
 import { normalizeInviteCode } from '@event-pass/schema/constants';
 import { ApiError } from '../lib/errors.js';
 import { writeAudit } from '../lib/audit.js';
-import { getEventById } from '../services/events.js';
+import { getEventById, getEventBySlug } from '../services/events.js';
 import {
   activeRegistration,
   cancelRegistration,
@@ -22,6 +22,16 @@ const MINUTE = 60_000;
 
 export async function publicRoutes(app: FastifyInstance): Promise<void> {
   const limits = app.config.rateLimits;
+
+  // Public look of an event (colours, logo, texts), so every screen can use it, not only the invitation.
+  // Holds no personal data; unknown and malformed slugs get the same 404.
+  app.get<{ Params: { event_slug: string } }>('/v1/public/events/:event_slug/theme', async (req, reply) => {
+    const slug = req.params.event_slug;
+    const event = /^[a-z0-9-]{1,80}$/.test(slug) ? await getEventBySlug(app.db, slug) : null;
+    if (!event) throw new ApiError(404, 'not_found', 'Event not found.');
+    reply.header('Cache-Control', 'public, max-age=300');
+    return { slug: event.slug, name: event.name, theme: event.theme };
+  });
 
   app.get<{ Params: TokenParams }>('/v1/public/invites/:invite_token', async (req, reply) => {
     const guest = await findGuestByToken(app.db, req.params.invite_token);

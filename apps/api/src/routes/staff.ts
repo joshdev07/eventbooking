@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { StaffLoginRequest } from '@event-pass/schema';
 import { assertUuid } from '../lib/auth.js';
-import { toCsv } from '../lib/csv.js';
+import { csvSeparator, toCsv } from '../lib/csv.js';
 import { errors } from '../lib/errors.js';
 import { isoInZone } from '../lib/time.js';
 import { getEventById } from '../services/events.js';
@@ -16,6 +16,8 @@ import {
   checkInManual,
   dayListRows,
   findStaffSession,
+  GUEST_PAGE_MAX,
+  listStaffEvents,
   overview,
   searchGuests,
   staffLogin,
@@ -43,6 +45,12 @@ async function requireStaff(req: FastifyRequest): Promise<void> {
 
 export async function staffRoutes(app: FastifyInstance): Promise<void> {
   const timezoneOf = async (staff: StaffPrincipal) => (await getEventById(app.db, staff.eventId))?.timezone ?? 'Europe/Berlin';
+
+  // Event picker before the PIN screen (no auth; names and dates only).
+  app.get('/v1/staff/events', async (req) => {
+    app.rateLimiter.enforce([{ key: `staff-events:${req.ip}`, limit: 30, windowMs: MINUTE }]);
+    return listStaffEvents(app.db);
+  });
 
   app.post('/v1/staff/login', async (req) => {
     // IP limit on top of the per-access lockout (4.5).
@@ -78,8 +86,13 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get<{ Querystring: Record<string, string> }>('/v1/staff/guests', { preHandler: requireStaff }, async (req) => {
-    const q = z.object({ event_day_id: z.string().uuid(), q: z.string().max(100) }).parse(req.query);
-    return searchGuests(app.db, req.staff!, q.event_day_id, q.q);
+    const q = z.object({
+      event_day_id: z.string().uuid(),
+      q: z.string().max(100).optional(),
+      limit: z.coerce.number().int().min(1).max(GUEST_PAGE_MAX).optional(),
+      cursor: z.string().max(500).optional(),
+    }).parse(req.query);
+    return searchGuests(app.db, req.staff!, q.event_day_id, q.q, { limit: q.limit, cursor: q.cursor });
   });
 
   app.get<{ Querystring: Record<string, string> }>('/v1/staff/overview', { preHandler: requireStaff }, async (req) => {
@@ -88,13 +101,14 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get<{ Querystring: Record<string, string> }>('/v1/staff/export/day.csv', { preHandler: requireStaff }, async (req, reply) => {
-    const q = z.object({ event_day_id: z.string().uuid() }).parse(req.query);
+    const q = z.object({ event_day_id: z.string().uuid(), sep: z.enum(['semicolon', 'comma']).optional() }).parse(req.query);
     const tz = await timezoneOf(req.staff!);
     const { day, rows } = await dayListRows(app.db, req.staff!, q.event_day_id);
     const csv = toCsv(
       ['last_name', 'first_name', 'company', 'party_size', 'checked_in', 'checked_in_at'],
       rows.map((r) => [r.last_name, r.first_name, r.company, r.party_size, r.checked_in_at ? 'yes' : 'no',
         r.checked_in_at ? isoInZone(r.checked_in_at, tz) : '']),
+      csvSeparator(q.sep),
     );
     return reply
       .header('Content-Type', 'text/csv; charset=utf-8')

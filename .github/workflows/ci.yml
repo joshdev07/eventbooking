@@ -40,9 +40,13 @@ jobs:
         run: npm run typecheck
       - name: OpenAPI lint
         run: npm run openapi:lint
+      - name: Generated API types match the OpenAPI file
+        run: npm run openapi:check -w @event-pass/schema
       - name: Unit and integration tests (incl. migrations from scratch)
         run: npm test
       - name: Web export builds
         run: npm run export:web
+      - name: CSP, external resources and secrets check on the web build (T-54)
+        run: node infra/check-csp.mjs apps/app/dist
       - name: Dependency audit (production deps)
         run: npm audit --omit=dev --audit-level=high

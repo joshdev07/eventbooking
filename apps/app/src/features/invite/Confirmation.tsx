@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { ApiRequestError, apiFetch } from '@/api/client';
 import type { InviteDto } from '@/api/types';
-import { Button, Card, ErrorText, Row, Text } from '@/components/ui';
+import { Button, Card, Divider, ErrorText, Notice, Row, Text } from '@/components/ui';
+import { Icon } from '@/components/Icon';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatDay } from '@/lib/format';
 import { clearTicket } from '@/lib/ticketCache';
-import { TicketCard } from './TicketCard';
 import { useTheme } from '@/theme/ThemeProvider';
+import { TicketCard } from './TicketCard';
 
 interface Props {
   token: string;
@@ -16,6 +17,7 @@ interface Props {
   onCancelled: () => void;
 }
 
+/** Booking confirmed: success header, ticket (after release) or "QR follows", booking details, change/cancel. */
 export function Confirmation({ token, invite, onEdit, onCancelled }: Props) {
   const { t, locale } = useI18n();
   const { theme } = useTheme();
@@ -43,19 +45,30 @@ export function Confirmation({ token, invite, onEdit, onCancelled }: Props) {
 
   return (
     <View style={{ gap: theme.space(2) }}>
-      <Text variant="heading" accessibilityLiveRegion="polite">{t('confirm.heading')}</Text>
-      <Card>
-        <Row label={t('confirm.day')} value={dayText} />
-        <Row label={t('confirm.party')} value={String(reg.party_size)} />
-        <Row label={t('confirm.status')} value={t('confirm.statusRegistered')} />
+      <Card style={{ alignItems: 'center' }}>
+        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: theme.colors.okSoft, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="check" size={30} color={theme.colors.ok} strokeWidth={3} />
+        </View>
+        <Text variant="heading" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{t('confirm.heading')}</Text>
+        <Text variant="muted" style={{ textAlign: 'center', fontSize: theme.font.body }}>{t('confirm.subtitle')}</Text>
       </Card>
+
       {invite.event.qr_released ? (
         <TicketCard token={token} eventName={invite.event.name} refreshKey={`${reg.id}:${reg.party_size}`} />
       ) : (
-        <Text>{t('confirm.qrFollows')}</Text>
+        <Notice tone="info" icon="ticket">{t('confirm.qrFollows')}</Notice>
       )}
+
+      <Card>
+        <Text variant="title">{t('confirm.details')}</Text>
+        <Row icon="calendar" label={t('confirm.day')} value={dayText} />
+        <Divider />
+        <Row icon="users" label={t('confirm.party')} value={String(reg.party_size)} />
+        <Divider />
+        <Row icon="check" label={t('confirm.status')} value={t('confirm.statusRegistered')} />
+      </Card>
+
       {error ? <ErrorText>{error}</ErrorText> : null}
-      {invite.event.registration_open ? <Button label={t('confirm.change')} variant="secondary" onPress={onEdit} /> : null}
       {asking ? (
         <Card>
           <Text role="alert">{t('confirm.cancelAsk')}</Text>
@@ -63,7 +76,10 @@ export function Confirmation({ token, invite, onEdit, onCancelled }: Props) {
           <Button label={t('confirm.cancelNo')} variant="secondary" onPress={() => setAsking(false)} />
         </Card>
       ) : (
-        <Button label={t('confirm.cancel')} variant="secondary" onPress={() => setAsking(true)} />
+        <View style={{ gap: theme.space(1) }}>
+          {invite.event.registration_open ? <Button label={t('confirm.change')} variant="secondary" icon="calendar" onPress={onEdit} /> : null}
+          <Button label={t('confirm.cancel')} variant="ghost" onPress={() => setAsking(true)} />
+        </View>
       )}
     </View>
   );

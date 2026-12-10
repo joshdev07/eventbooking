@@ -2,12 +2,17 @@ import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { createPool, type Db } from '../src/db.js';
+import { createPool, pgConfig, type Db } from '../src/db.js';
 import { uuidv7 } from '../src/lib/ids.js';
 import { newApiKey, sha256Hex } from '../src/lib/tokens.js';
 import { migrate } from '../src/migrate.js';
 
 export const TEST_DB = process.env.TEST_DATABASE_URL;
+
+// The tests drop and recreate schema "public": never let them run against the working database.
+if (TEST_DB && process.env.DATABASE_URL && TEST_DB === process.env.DATABASE_URL) {
+  throw new Error('TEST_DATABASE_URL must point to a separate test database, not DATABASE_URL (the tests wipe it).');
+}
 
 export interface TestCtx {
   app: FastifyInstance;
@@ -48,7 +53,7 @@ function slowDownCapacityChecks(db: Db, ms: number): void {
 
 /** Fresh schema, migrated, app with a real pool and an all-scopes admin key. */
 export async function setupApp(env: Record<string, string> = {}, opts: { slowCapacityCheckMs?: number } = {}): Promise<TestCtx> {
-  const admin = new pg.Client({ connectionString: TEST_DB });
+  const admin = new pg.Client(pgConfig(TEST_DB!));
   await admin.connect();
   await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await admin.end();

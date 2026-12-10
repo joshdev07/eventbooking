@@ -15,6 +15,7 @@ export function appleAppSiteAssociation(config: Config) {
           components: [
             { '/': '/i/*', comment: 'personal invitation link' },
             { '/': '/code', comment: 'code entry' },
+            { '/': '/staff', comment: 'team area (team QR code on the door sheet)' },
           ],
         },
       ],

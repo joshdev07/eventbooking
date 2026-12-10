@@ -37,6 +37,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    // Only what the app uses: network, camera (team scanner), vibration (scan result).
+    // Expo's defaults would add these; they are not needed and would have to be declared in the
+    // Play data safety form (briefing 8.8).
+    blockedPermissions: [
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.RECORD_AUDIO',
+    ],
     intentFilters: [
       {
         action: 'VIEW',
@@ -44,6 +53,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         data: [
           { scheme: 'https', host: APP_DOMAIN, pathPrefix: '/i/' },
           { scheme: 'https', host: APP_DOMAIN, path: '/code' },
+          // Team area: staff open it from the team QR code on the door sheet (not linked for guests).
+          { scheme: 'https', host: APP_DOMAIN, path: '/staff' },
         ],
         category: ['BROWSABLE', 'DEFAULT'],
       },
@@ -54,7 +65,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     favicon: './assets/favicon.png',
   },
   plugins: [
-    'expo-router',
+    // No /_sitemap page in the build: it lists all routes and is a development aid only.
+    ['expo-router', { sitemap: false }],
     'expo-secure-store',
     'expo-localization',
     [

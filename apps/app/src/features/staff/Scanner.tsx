@@ -5,7 +5,7 @@
  */
 import { Linking, Platform, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Button, Loading, Text } from '@/components/ui';
+import { Button, Card, EmptyState, Loading } from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -19,15 +19,16 @@ export function Scanner({ active, onScan, onUseSearch }: { active: boolean; onSc
   if (!permission.granted) {
     const blocked = !permission.canAskAgain;
     return (
-      <View style={{ gap: theme.space(2) }}>
-        <Text role="alert">{blocked ? t('scan.cameraDenied') : t('scan.cameraAsk')}</Text>
-        {blocked ? (
-          Platform.OS !== 'web' ? <Button label={t('scan.openSettings')} onPress={() => void Linking.openSettings()} /> : null
-        ) : (
-          <Button label={t('scan.cameraAllow')} onPress={() => void requestPermission()} />
-        )}
-        <Button label={t('scan.useSearch')} variant="secondary" onPress={onUseSearch} />
-      </View>
+      <Card>
+        <EmptyState icon="scan" title={t('scan.heading')} body={blocked ? t('scan.cameraDenied') : t('scan.cameraAsk')}>
+          {blocked ? (
+            Platform.OS !== 'web' ? <Button label={t('scan.openSettings')} icon="settings" onPress={() => void Linking.openSettings()} /> : null
+          ) : (
+            <Button label={t('scan.cameraAllow')} icon="scan" onPress={() => void requestPermission()} />
+          )}
+          <Button label={t('scan.useSearch')} icon="search" variant="secondary" onPress={onUseSearch} />
+        </EmptyState>
+      </Card>
     );
   }
 
@@ -36,7 +37,7 @@ export function Scanner({ active, onScan, onUseSearch }: { active: boolean; onSc
       style={{
         width: '100%',
         aspectRatio: 1,
-        borderRadius: theme.radius,
+        borderRadius: theme.radius.lg,
         overflow: 'hidden',
         backgroundColor: '#000000',
       }}

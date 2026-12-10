@@ -7,12 +7,13 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { pgConfig } from './db.js';
 
 const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 const LOCK_KEY = 727_202_7;
 
 export async function migrate(connectionString: string, log: (msg: string) => void = console.log): Promise<string[]> {
-  const client = new pg.Client({ connectionString, application_name: 'event-pass-migrate' });
+  const client = new pg.Client({ ...pgConfig(connectionString), application_name: 'event-pass-migrate' });
   await client.connect();
   const applied: string[] = [];
   try {

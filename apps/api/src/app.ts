@@ -8,6 +8,7 @@ import { ApiError } from './lib/errors.js';
 import { uuidv7 } from './lib/ids.js';
 import { RateLimiter } from './lib/rateLimit.js';
 import { adminRoutes } from './routes/admin.js';
+import { adminAuthRoutes } from './routes/adminAuth.js';
 import { healthRoutes } from './routes/health.js';
 import { publicRoutes } from './routes/public.js';
 import { staffRoutes } from './routes/staff.js';
@@ -133,6 +134,7 @@ export async function buildApp({ config, db, logger }: BuildOptions): Promise<Fa
   await app.register(wellKnownRoutes);
   await app.register(publicRoutes);
   await app.register(adminRoutes);
+  await app.register(adminAuthRoutes);
   await app.register(staffRoutes);
 
   return app;

@@ -27,8 +27,17 @@ apps/app/ios/
 apps/app/android/
 apps/app/expo-env.d.ts
 
+# web build copied next to the compose stack for deployment
+infra/web/
+
 # backups
 infra/backup/out/
 *.dump
 *.sql.gz
 *.age
+
+# Local test logins
+local-logins.md
+
+# Customer theme files (brand data, not in git)
+*.local.json
