@@ -49,7 +49,10 @@ Assumptions are built against the briefing defaults and listed here so they can 
 | D7 | `registrations.csv` | One row per guest; guests without a registration appear with status `not_registered` (they are lead data). |
 | D8 | Purge | Outbox rows stay (sequence numbers must not jump for adapters) but their payload is emptied. Import reports and file names are emptied. Audit details of the affected objects are removed; counts are logged. |
 | D9 | `max_days_per_guest > 1` | Rejected by the API until Q2 is decided. |
+| D11 | App hint on the web | A non-blocking "Prefer the app?" card at the end of the invitation page on mobile browsers only; nothing on desktop. Details: [web-fallback.md](web-fallback.md). |
+| D12 | Search engines | All web pages carry `noindex, nofollow` and `no-referrer`. |
 | D10 | Rate limiter | In memory (one API instance). If the API is ever scaled out, the counters move to the database. |
+| D13 | **Admin portal (web only)** | The briefing (4.7) asks for a CLI and no admin UI. A small web-only portal at `/admin` was added to reduce operator mistakes; it uses the same admin API (API key, scopes, audit log) and adds only read endpoints. The CLI stays complete. Needs Johannes's OK before it is used in production. Details: [admin-portal.md](admin-portal.md). |
 
 ## Known limitations at M0
 

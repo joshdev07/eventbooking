@@ -60,7 +60,7 @@ export const OUTBOX_TYPES = [
 ] as const;
 export type OutboxType = (typeof OUTBOX_TYPES)[number];
 
-export const AUDIT_ACTOR_TYPES = ['guest', 'staff', 'api_key', 'system'] as const;
+export const AUDIT_ACTOR_TYPES = ['guest', 'staff', 'api_key', 'admin', 'system'] as const;
 export type AuditActorType = (typeof AUDIT_ACTOR_TYPES)[number];
 
 /** Error codes used in the { error: { code, message, request_id } } shape. */
@@ -78,6 +78,8 @@ export const ERROR_CODES = [
   'qr_not_released',
   'no_registration',
   'pin_locked',
+  'account_locked',
+  'password_change_required',
   'rate_limited',
   'conflict',
   'internal_error',
@@ -106,6 +108,18 @@ export const RATE_LIMITS = {
 } as const;
 
 export const STAFF_SESSION_HOURS = 12;
+
+/** Admin portal sign-in (email + password). */
+export const ADMIN_SESSION_PREFIX = 'eas_' as const;
+/** Signed out after this long without any request. */
+export const ADMIN_SESSION_IDLE_MINUTES = 60;
+/** Signed out after this long in any case (sign in again once a working day). */
+export const ADMIN_SESSION_MAX_HOURS = 12;
+export const ADMIN_PASSWORD_MIN_LENGTH = 12;
+export const ADMIN_LOGIN_MAX_FAILURES = 5;
+export const ADMIN_LOCK_MINUTES = 15;
+/** What a signed-in admin may do: everything except deleting data (purge stays CLI only). */
+export const ADMIN_USER_SCOPES = ['events:write', 'guests:read', 'guests:write', 'checkins:read', 'exports:read', 'links:read'] as const;
 
 /** Normalise user input like "abcd efgh" or "abcd-efgh" to "ABCDEFGH". Returns null if it cannot be a code. */
 export function normalizeInviteCode(input: string): string | null {

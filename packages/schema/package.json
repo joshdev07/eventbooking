@@ -17,7 +17,11 @@
       "types": "./dist/locale.d.ts",
       "default": "./dist/locale.js"
     },
-    "./openapi.yaml": "./openapi/openapi.yaml"
+    "./openapi.yaml": "./openapi/openapi.yaml",
+    "./api-types": {
+      "types": "./dist/openapi.d.ts",
+      "default": "./dist/openapi.js"
+    }
   },
   "files": [
     "dist",
@@ -28,7 +32,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "openapi:lint": "redocly lint openapi/openapi.yaml",
-    "openapi:types": "openapi-typescript openapi/openapi.yaml -o src/openapi.d.ts"
+    "openapi:types": "openapi-typescript openapi/openapi.yaml -o src/openapi.ts",
+    "openapi:check": "openapi-typescript openapi/openapi.yaml -o src/openapi.ts && git diff --exit-code -- src/openapi.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

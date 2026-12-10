@@ -2,12 +2,28 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ApiRequestError, apiFetch, EVENT_SLUG } from '@/api/client';
-import { Button, Card, Choice, ErrorText, Loading, Row, Screen, Text, TextField } from '@/components/ui';
+import {
+  ActionRow,
+  Button,
+  Card,
+  Choice,
+  DateTiles,
+  EmptyState,
+  Hero,
+  HeroText,
+  Loading,
+  Notice,
+  Screen,
+  StatTile,
+  Text,
+  TextField,
+} from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
-import { formatDay } from '@/lib/format';
+import { dayParts, formatDay, formatDayRange } from '@/lib/format';
+import { getPref, setPref } from '@/lib/prefs';
 import { saveCsv } from '@/lib/saveCsv';
 import { localToday, useStaff, type StaffSession } from '@/features/staff/StaffProvider';
-import type { Overview } from '@/features/staff/types';
+import type { Overview, StaffEventOption } from '@/features/staff/types';
 import { UndoLast } from '@/features/staff/UndoLast';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -19,14 +35,42 @@ export default function StaffHome() {
   return session ? <Dashboard /> : <PinLogin />;
 }
 
+const LAST_EVENT_KEY = 'staff_last_event';
+
 function PinLogin() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { theme } = useTheme();
+  const router = useRouter();
   const { login, expired } = useStaff();
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Event picker: every event with team access whose days are not over yet.
+  const [events, setEvents] = useState<StaffEventOption[] | null>(null);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [slug, setSlug] = useState<string | null>(null);
+
+  const loadEvents = useCallback(async () => {
+    setEventsError(null);
+    try {
+      const [r, last] = await Promise.all([
+        apiFetch<{ items: StaffEventOption[] }>('/v1/staff/events'),
+        getPref(LAST_EVENT_KEY).catch(() => null),
+      ]);
+      setEvents(r.items);
+      const pick = r.items.find((e) => e.slug === last) ?? r.items.find((e) => e.slug === EVENT_SLUG) ?? r.items[0];
+      setSlug(pick?.slug ?? null);
+    } catch (e) {
+      setEventsError(e instanceof ApiRequestError && e.code === 'network_error' ? t('error.network') : t('form.errorGeneric'));
+    }
+  }, [t]);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
 
   const submit = async () => {
+    if (!slug) return;
     if (!/^\d{6,8}$/.test(pin)) {
       setError(t('staff.pinWrong'));
       return;
@@ -34,8 +78,9 @@ function PinLogin() {
     setBusy(true);
     setError(null);
     try {
-      const s = await apiFetch<StaffSession>('/v1/staff/login', { method: 'POST', body: { event_slug: EVENT_SLUG, pin } });
+      const s = await apiFetch<StaffSession>('/v1/staff/login', { method: 'POST', body: { event_slug: slug, pin } });
       setPin('');
+      void setPref(LAST_EVENT_KEY, slug).catch(() => undefined);
       login(s);
     } catch (e) {
       if (e instanceof ApiRequestError && e.code === 'pin_locked') setError(t('staff.pinLocked', { minutes: 15 }));
@@ -48,26 +93,59 @@ function PinLogin() {
   };
 
   return (
-    <Screen>
-      <Text variant="heading">{t('staff.heading')}</Text>
-      {expired ? <Text role="alert">{t('staff.sessionExpired')}</Text> : null}
-      <TextField
-        label={t('staff.pinLabel')}
-        hint={t('staff.pinHint')}
-        value={pin}
-        onChangeText={(v) => {
-          setPin(v.replace(/\D/g, '').slice(0, 8));
-          if (error) setError(null);
-        }}
-        keyboardType="number-pad"
-        secureTextEntry
-        autoComplete="off"
-        textContentType="oneTimeCode"
-        onSubmitEditing={submit}
-        returnKeyType="go"
-        error={error}
-      />
-      <Button label={t('staff.login')} onPress={submit} busy={busy} />
+    <Screen
+      title={t('staff.heading')}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+      footer={<Button label={t('staff.login')} icon="key" onPress={submit} busy={busy} disabled={!slug} style={{ flex: 1 }} />}
+    >
+      {expired ? <Notice tone="warning">{t('staff.sessionExpired')}</Notice> : null}
+      {eventsError ? (
+        <Notice tone="danger" icon="wifiOff">{eventsError}</Notice>
+      ) : null}
+      {eventsError ? <Button label={t('error.retry')} variant="ghost" onPress={() => void loadEvents()} /> : null}
+      {!events && !eventsError ? <Loading label={t('invite.loading')} /> : null}
+      {events && events.length === 0 ? <Notice tone="warning" icon="calendar">{t('staff.eventNone')}</Notice> : null}
+      {events && events.length > 0 ? (
+        <Choice
+          label={t('staff.event')}
+          value={slug}
+          onChange={(v) => {
+            setSlug(v);
+            if (error) setError(null);
+          }}
+          options={events.map((e) => ({
+            value: e.slug,
+            label: e.name,
+            detail: [
+              e.first_day === e.last_day
+                ? formatDay(e.first_day, locale)
+                : formatDayRange([e.first_day, e.last_day], locale),
+              e.location_text,
+            ].filter(Boolean).join(' · '),
+          }))}
+        />
+      ) : null}
+      <Card style={{ alignItems: 'center', paddingVertical: theme.space(3) }}>
+        <EmptyState icon="users" title={t('staff.heading')} body={t('staff.pinHint')} />
+        <View style={{ alignSelf: 'stretch' }}>
+          <TextField
+            label={t('staff.pinLabel')}
+            large
+            value={pin}
+            onChangeText={(v) => {
+              setPin(v.replace(/\D/g, '').slice(0, 8));
+              if (error) setError(null);
+            }}
+            keyboardType="number-pad"
+            secureTextEntry
+            autoComplete="off"
+            textContentType="oneTimeCode"
+            onSubmitEditing={submit}
+            returnKeyType="go"
+            error={error}
+          />
+        </View>
+      </Card>
     </Screen>
   );
 }
@@ -106,15 +184,19 @@ function Dashboard() {
   const today = localToday(session.event.timezone);
   const time = (iso: string) =>
     new Intl.DateTimeFormat(locale === 'de' ? 'de-DE' : 'en-GB', { timeZone: session.event.timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const selected = session.days.find((d) => d.event_day_id === dayId);
 
   const downloadDayList = async () => {
     if (!dayId) return;
     setCsvBusy(true);
     setNotice(null);
     try {
-      const csv = await staffFetch<string>(`/v1/staff/export/day.csv?event_day_id=${dayId}`, { text: true });
-      const day = session.days.find((d) => d.event_day_id === dayId)?.day ?? 'day';
-      await saveCsv(`day-${day}.csv`, csv);
+      const csv = await staffFetch<string>(
+        // English UI -> comma (Excel set to English shows `;` files in one column); German -> `;`.
+        `/v1/staff/export/day.csv?event_day_id=${dayId}&sep=${locale === 'en' ? 'comma' : 'semicolon'}`,
+        { text: true },
+      );
+      await saveCsv(`day-${selected?.day ?? 'day'}.csv`, csv);
       setNotice(t('staff.dayListDone'));
     } catch (e) {
       setNotice(e instanceof ApiRequestError && e.code === 'network_error' ? t('error.network') : t('form.errorGeneric'));
@@ -123,43 +205,57 @@ function Dashboard() {
     }
   };
 
+  const pct = ov && ov.capacity > 0 ? Math.min(100, Math.round((ov.checked_in_headcount / ov.capacity) * 100)) : 0;
+
   return (
     <Screen>
-      <Text variant="heading">{t('staff.heading')}</Text>
-      <Text variant="muted">{session.event.name}</Text>
+      <Hero>
+        <HeroText variant="overline">{t('staff.heading').toUpperCase()}</HeroText>
+        <HeroText variant="title">{session.event.name}</HeroText>
+        {selected ? <HeroText>{formatDay(selected.day, locale)}{selected.day === today ? ` · ${t('staff.today')}` : ''}</HeroText> : null}
+      </Hero>
 
-      <Choice
-        label={t('staff.day')}
-        value={dayId}
-        onChange={setDayId}
-        options={session.days.map((d) => ({
-          value: d.event_day_id,
-          label: `${d.label ? `${d.label} · ` : ''}${formatDay(d.day, locale)}`,
-          detail: d.day === today ? t('staff.today') : undefined,
-        }))}
-      />
+      {session.days.length > 1 ? (
+        <DateTiles
+          label={t('staff.day')}
+          value={dayId}
+          onChange={setDayId}
+          options={session.days.map((d) => ({
+            value: d.event_day_id,
+            ...dayParts(d.day, locale),
+            status: d.day === today ? t('staff.today') : d.label ?? '',
+            tone: 'ok',
+            a11yLabel: `${d.label ? `${d.label}, ` : ''}${formatDay(d.day, locale)}${d.day === today ? `, ${t('staff.today')}` : ''}`,
+          }))}
+        />
+      ) : null}
 
-      <Card>
-        {ov ? (
-          <View style={{ gap: theme.space(1) }} accessibilityLiveRegion="polite">
-            <Row label={t('staff.checkedIn')} value={`${ov.checked_in_headcount} / ${ov.capacity}`} />
-            <Row label={t('staff.registered')} value={String(ov.registered_headcount)} />
-            <Row label={t('staff.free')} value={String(ov.free_places)} />
-            {ov.last_checkin_at ? <Text variant="muted">{t('staff.lastCheckin', { time: time(ov.last_checkin_at) })}</Text> : null}
-            <Text variant="muted">{t('staff.refreshing')}</Text>
+      {ov ? (
+        <View style={{ gap: theme.space(1.5) }} accessibilityLiveRegion="polite">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space(1.5) }}>
+            <StatTile tone="primary" label={t('staff.checkedIn').toUpperCase()} value={String(ov.checked_in_headcount)} sub={`/ ${ov.capacity} · ${pct}%`} />
+            <StatTile label={t('staff.registered').toUpperCase()} value={String(ov.registered_headcount)} />
+            <StatTile label={t('staff.free').toUpperCase()} value={String(ov.free_places)} />
           </View>
-        ) : (
-          <Loading label={t('invite.loading')} />
-        )}
-        {offline ? <ErrorText>{t('error.network')}</ErrorText> : null}
-      </Card>
+          <View style={{ height: 8, borderRadius: 4, backgroundColor: theme.colors.primarySoft, overflow: 'hidden' }}>
+            <View style={{ width: `${pct}%`, height: 8, backgroundColor: theme.colors.primary }} />
+          </View>
+          <Text variant="muted">
+            {ov.last_checkin_at ? `${t('staff.lastCheckin', { time: time(ov.last_checkin_at) })} · ` : ''}
+            {t('staff.refreshing')}
+          </Text>
+        </View>
+      ) : (
+        <Loading label={t('invite.loading')} />
+      )}
+      {offline ? <Notice tone="danger" icon="wifiOff">{t('error.network')}</Notice> : null}
 
-      <Button label={t('staff.scan')} onPress={() => router.push('/staff/scan')} disabled={!dayId} />
-      <Button label={t('staff.search')} variant="secondary" onPress={() => router.push('/staff/search')} disabled={!dayId} />
+      <ActionRow icon="scan" label={t('staff.scan')} tone="primary" onPress={() => router.push('/staff/scan')} />
+      <ActionRow icon="search" label={t('staff.search')} onPress={() => router.push('/staff/search')} />
       <UndoLast onDone={() => void refresh()} />
-      <Button label={t('staff.dayList')} variant="secondary" onPress={downloadDayList} busy={csvBusy} />
-      {notice ? <Text accessibilityLiveRegion="polite">{notice}</Text> : null}
-      <Button label={t('staff.logout')} variant="secondary" onPress={() => void logout()} />
+      <ActionRow icon="download" label={t('staff.dayList')} onPress={downloadDayList} busy={csvBusy} />
+      {notice ? <Notice tone="ok">{notice}</Notice> : null}
+      <Button label={t('staff.logout')} icon="logout" variant="ghost" onPress={() => void logout()} />
     </Screen>
   );
 }

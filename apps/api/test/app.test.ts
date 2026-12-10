@@ -57,7 +57,7 @@ describe('app skeleton', () => {
     const body = res.json();
     expect(body.applinks.details[0].appIDs).toEqual(['ABCDE12345.org.example.eventpass']);
     const paths = body.applinks.details[0].components.map((c: { '/': string }) => c['/']);
-    expect(paths).toEqual(['/i/*', '/code']);
+    expect(paths).toEqual(['/i/*', '/code', '/staff']);
     expect(paths).not.toContain('/t/*');
   });
 

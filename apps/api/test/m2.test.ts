@@ -175,6 +175,54 @@ describe.skipIf(!TEST_DB)('M2 QR ticket and team area', () => {
     expect(short.statusCode).toBe(400);
   });
 
+  it('guest list without a search term: all guests of the day, A-Z, page by page', async () => {
+    const page = (cursor?: string) =>
+      ctx.app.inject({
+        method: 'GET',
+        url: `/v1/staff/guests?event_day_id=${ev.day1}&limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+        headers: staff(),
+      });
+    const names: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const res = await page(cursor);
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      expect(body.items.length).toBeLessThanOrEqual(2);
+      names.push(...body.items.map((i: { name: string }) => i.name));
+      cursor = body.next_cursor ?? undefined;
+      pages++;
+    } while (cursor && pages < 10);
+    // Day 1: anna, ben, david, eva (cancelled earlier, still listed); clara is on day 2.
+    expect(names).toEqual(['Anna Muster', 'Ben Muster', 'David Muster', 'Eva Muster']);
+    expect(pages).toBe(2);
+    expect(new Set(names).size).toBe(names.length);
+
+    const all = (await ctx.app.inject({ method: 'GET', url: `/v1/staff/guests?event_day_id=${ev.day1}`, headers: staff() })).json();
+    expect(all.items).toHaveLength(4);
+    expect(all.next_cursor).toBeNull();
+
+    const badCursor = await page('not-a-cursor');
+    expect(badCursor.statusCode).toBe(400);
+    const tooMany = await ctx.app.inject({ method: 'GET', url: `/v1/staff/guests?event_day_id=${ev.day1}&limit=500`, headers: staff() });
+    expect(tooMany.statusCode).toBe(400);
+  });
+
+  it('event picker lists events with team access and no guest data', async () => {
+    const res = await ctx.app.inject({ method: 'GET', url: '/v1/staff/events' });
+    expect(res.statusCode).toBe(200);
+    const items = res.json().items as { slug: string }[];
+    const mine = items.find((e) => e.slug === ev.slug);
+    expect(mine).toBeDefined();
+    expect(Object.keys(mine!).sort()).toEqual(['first_day', 'last_day', 'location_text', 'name', 'slug']);
+    // An event without a team PIN is not offered.
+    const noPin = await createEvent(ctx, { slug: 'no-pin-event' });
+    const again = (await ctx.app.inject({ method: 'GET', url: '/v1/staff/events' })).json().items as { slug: string }[];
+    expect(again.some((e) => e.slug === 'no-pin-event')).toBe(false);
+    expect(noPin.eventId).toBeTruthy();
+  });
+
   it('T-28 overview reflects scans from another device immediately', async () => {
     const other = (await ctx.app.inject({ method: 'POST', url: '/v1/staff/login', payload: { event_slug: ev.slug, pin: PIN, device_label: 'door 2' } })).json().token;
     const before = await overview();
@@ -213,6 +261,19 @@ describe.skipIf(!TEST_DB)('M2 QR ticket and team area', () => {
     expect(res.body).not.toMatch(/example\.com/);
     const day2 = parseCsv((await ctx.app.inject({ method: 'GET', url: `/v1/staff/export/day.csv?event_day_id=${ev.day2}`, headers: staff() })).body);
     expect(day2.rows.map((r) => r.first_name)).toEqual(['Clara']);
+  });
+
+  it('day list with sep=comma uses commas (English Excel), default stays semicolon', async () => {
+    const url = `/v1/staff/export/day.csv?event_day_id=${ev.day1}`;
+    const semi = (await ctx.app.inject({ method: 'GET', url, headers: staff() })).body;
+    expect(semi.split('\r\n')[0]).toBe('\uFEFFlast_name;first_name;company;party_size;checked_in;checked_in_at');
+    const comma = await ctx.app.inject({ method: 'GET', url: `${url}&sep=comma`, headers: staff() });
+    expect(comma.statusCode).toBe(200);
+    expect(comma.body.split('\r\n')[0]).toBe('\uFEFFlast_name,first_name,company,party_size,checked_in,checked_in_at');
+    const p = parseCsv(comma.body);
+    expect(p.delimiter).toBe(',');
+    expect(p.rows).toHaveLength(5);
+    expect((await ctx.app.inject({ method: 'GET', url: `${url}&sep=tab`, headers: staff() })).statusCode).toBe(400);
   });
 
   it('T-26 door safeguard: checked-in headcount would exceed capacity -> red day_full', async () => {

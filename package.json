@@ -11,15 +11,15 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "npm run start -w @event-pass/app",
+    "start": "npm run start -w @event-pass/app --",
     "build": "npm run build -w @event-pass/schema",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "db:migrate": "npm run migrate -w @event-pass/api",
     "dev:api": "npm run dev -w @event-pass/api",
-    "dev:app": "npm run start -w @event-pass/app",
-    "dev:web": "npm run web -w @event-pass/app",
+    "dev:app": "npm run start -w @event-pass/app --",
+    "dev:web": "npm run web -w @event-pass/app --",
     "export:web": "npm run export:web -w @event-pass/app",
     "cli": "npm run cli -w @event-pass/api --",
     "openapi:lint": "npm run openapi:lint -w @event-pass/schema",

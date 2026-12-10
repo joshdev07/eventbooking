@@ -1,9 +1,6 @@
-{
-	email {$ACME_EMAIL}
-}
-
 # One host serves the web app, the API under /v1 and the association files.
-# Automatic TLS via Let's Encrypt. Association files are proxied, never redirected (4.8).
+# Automatic TLS (Let's Encrypt for a public domain; Caddy's local CA for "localhost").
+# Association files are proxied, never redirected (4.8).
 {$APP_DOMAIN} {
 	encode zstd gzip
 
@@ -12,6 +9,8 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		X-Frame-Options "DENY"
 		-Server
 	}
 
@@ -27,6 +26,13 @@
 
 	# Static web export (Expo Router, output "static"): dynamic segments are exported as [param].html
 	handle {
+		# Content-Security-Policy (briefing 4.10, T-54): everything from this origin only.
+		# - script-src: own files plus the one inline router flag of the static export, allowed by hash
+		#   (`node infra/check-csp.mjs <web dir>` verifies the hash after every web build).
+		# - style-src 'unsafe-inline': React Native Web writes its styles inline.
+		# - img/media/worker blob:+data:: QR rendering and the camera scanner.
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-67fhrP0+BkBqmgGGXTtgiVO/9EQs3QruYNU/7fnRkI8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 		root * /srv/web
 		@invite path_regexp ^/i/[^/]+/?$
 		rewrite @invite "/i/[token].html"

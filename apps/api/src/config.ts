@@ -24,6 +24,9 @@ const EnvSchema = z.object({
   RATE_CODE_GLOBAL_PER_MIN: z.coerce.number().int().positive().default(RATE_LIMITS.codeResolveGlobalPerMinute),
   RATE_SCAN_PER_SESSION_PER_SEC: z.coerce.number().int().positive().default(RATE_LIMITS.scanPerSessionPerSecond),
   RATE_REGISTRATION_PER_TOKEN_PER_MIN: z.coerce.number().int().positive().default(RATE_LIMITS.registrationPerTokenPerMinute),
+  /** First admin for the portal, created on start only while no admin exists. Never commit real values. */
+  ADMIN_EMAIL: z.string().email().optional(),
+  ADMIN_INITIAL_PASSWORD: z.string().min(12, 'ADMIN_INITIAL_PASSWORD needs at least 12 characters').optional(),
   TRUST_PROXY: z
     .string()
     .optional()
@@ -40,6 +43,7 @@ export interface Config {
   corsOrigins: string[];
   version: string;
   trustProxy: boolean;
+  bootstrapAdmin: { email?: string; password?: string };
   rateLimits: {
     codeResolvePerIpPerMinute: number;
     codeResolveGlobalPerMinute: number;
@@ -70,6 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     corsOrigins: csv(e.CORS_ORIGINS),
     version: e.APP_VERSION ?? process.env.npm_package_version ?? '0.0.0-dev',
     trustProxy: e.TRUST_PROXY,
+    bootstrapAdmin: { email: e.ADMIN_EMAIL, password: e.ADMIN_INITIAL_PASSWORD },
     rateLimits: {
       codeResolvePerIpPerMinute: e.RATE_CODE_PER_IP_PER_MIN,
       codeResolveGlobalPerMinute: e.RATE_CODE_GLOBAL_PER_MIN,

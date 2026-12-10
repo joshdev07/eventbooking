@@ -1,4 +1,4 @@
-import { Screen, Text } from '@/components/ui';
+import { EmptyState, Screen } from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
 
 /**
@@ -9,8 +9,7 @@ export default function PublicTicketPage() {
   const { t } = useI18n();
   return (
     <Screen>
-      <Text variant="heading">{t('ticket.public.heading')}</Text>
-      <Text>{t('ticket.public.body')}</Text>
+      <EmptyState icon="ticket" title={t('ticket.public.heading')} body={t('ticket.public.body')} />
     </Screen>
   );
 }

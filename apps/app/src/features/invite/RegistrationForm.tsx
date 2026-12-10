@@ -1,24 +1,46 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Linking, View } from 'react-native';
 import { ApiRequestError, apiFetch } from '@/api/client';
 import type { InviteDto, RegistrationDto } from '@/api/types';
-import { Button, Checkbox, Choice, ErrorText, LinkButton, Stepper, Text, TextField } from '@/components/ui';
+import {
+  Button,
+  Card,
+  Checkbox,
+  DateTiles,
+  ErrorText,
+  LinkButton,
+  Screen,
+  Stepper,
+  Text,
+  TextField,
+  type DateTileOption,
+} from '@/components/ui';
 import { PROFILE_FIELDS, type ProfileFieldKey } from '@/config/profileFields';
 import { useI18n } from '@/i18n/I18nProvider';
-import { formatDay } from '@/lib/format';
+import { dayParts, formatDay } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 
 interface Props {
   token: string;
   invite: InviteDto;
-  /** Called after a successful save; the parent reloads the invitation. */
+  /** Rendered above the form (event header, notices). */
+  header: ReactNode;
+  /** Rendered below the form (app hint). */
+  after?: ReactNode;
   onSaved: (reg: RegistrationDto) => void;
-  /** Called when the server says the data is outdated (day full, privacy text changed). */
+  /** The server says the data is outdated (day full, privacy text changed): reload availability. */
   onStale: () => void;
   onCancelEdit?: () => void;
 }
 
-export function RegistrationForm({ token, invite, onSaved, onStale, onCancelEdit }: Props) {
+/** "Almost full" below this share of free places (ticketing-app style scarcity hint, truthful). */
+const ALMOST_FULL = 0.15;
+
+/**
+ * Registration as a booking flow: pick the day on date tiles, number of people, your details,
+ * consent; a sticky bar at the bottom shows the summary and the confirm button.
+ */
+export function RegistrationForm({ token, invite, header, after, onSaved, onStale, onCancelEdit }: Props) {
   const { t, locale } = useI18n();
   const { theme } = useTheme();
   const editing = !!invite.registration;
@@ -44,15 +66,27 @@ export function RegistrationForm({ token, invite, onSaved, onStale, onCancelEdit
   const [errors, setErrors] = useState<{ day?: string; consent?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
 
-  const dayOptions = invite.days.map((d) => {
+  const tiles: DateTileOption[] = invite.days.map((d) => {
     const own = d.event_day_id === invite.registration?.event_day_id;
+    const bookable = d.open || own;
+    const almost = bookable && d.capacity > 0 && d.free / d.capacity <= ALMOST_FULL;
+    const status = !bookable ? t('form.fullShort') : almost ? t('form.almostFull') : t('form.freeShort', { free: d.free });
+    const parts = dayParts(d.day, locale);
     return {
       value: d.event_day_id,
-      label: d.label ? `${d.label} · ${formatDay(d.day, locale)}` : formatDay(d.day, locale),
-      detail: d.open || own ? t('form.dayFree', { free: d.free }) : t('form.dayFull'),
-      disabled: !d.open && !own,
+      ...parts,
+      status,
+      tone: !bookable ? 'danger' : almost ? 'warning' : 'ok',
+      disabled: !bookable,
+      a11yLabel: `${d.label ? `${d.label}, ` : ''}${formatDay(d.day, locale)}, ${bookable ? t('form.dayFree', { free: d.free }) : t('form.dayFull')}`,
     };
   });
+  const chosen = invite.days.find((d) => d.event_day_id === dayId);
+  const shortDay = (day: string) => {
+    const p = dayParts(day, locale);
+    return locale === 'de' ? `${p.dayNumber}. ${p.month}` : `${p.dayNumber} ${p.month}`;
+  };
+  const people = 1 + companions;
 
   const submit = async () => {
     const next: typeof errors = {};
@@ -67,7 +101,7 @@ export function RegistrationForm({ token, invite, onSaved, onStale, onCancelEdit
         method: 'PUT',
         body: {
           event_day_id: dayId,
-          party_size: 1 + companions,
+          party_size: people,
           profile: Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, profile[f.key].trim() || null])),
           consent: { accepted: true, privacy_version: invite.event.privacy_version ?? '' },
           locale,
@@ -99,38 +133,63 @@ export function RegistrationForm({ token, invite, onSaved, onStale, onCancelEdit
     }
   };
 
-  return (
-    <View style={{ gap: theme.space(2) }}>
-      <Text variant="heading">{t('form.heading')}</Text>
-      {PROFILE_FIELDS.map((f) => (
-        <TextField
-          key={f.key}
-          label={t(f.label)}
-          value={profile[f.key]}
-          onChangeText={(v) => setProfile((p) => ({ ...p, [f.key]: v }))}
-          autoComplete={f.autoComplete}
-          maxLength={f.maxLength}
-        />
-      ))}
-      <TextField label={t('form.email')} value={invite.guest.email} editable={false} hint={t('form.emailHint')} />
-      <Choice label={t('form.day')} value={dayId} options={dayOptions} onChange={setDayId} error={errors.day} />
-      {invite.event.companions_max > 0 ? (
-        <Stepper
-          label={t('form.companions')}
-          value={companions}
-          min={0}
-          max={invite.event.companions_max}
-          onChange={setCompanions}
-          hint={t('form.companionsHint', { max: invite.event.companions_max })}
-        />
-      ) : null}
-      <Checkbox label={t('form.consent')} checked={consent} onChange={setConsent} error={errors.consent} />
-      {invite.event.privacy_url ? (
-        <LinkButton label={t('form.privacyLink')} onPress={() => void Linking.openURL(invite.event.privacy_url!)} />
-      ) : null}
-      {errors.form ? <ErrorText>{errors.form}</ErrorText> : null}
+  const footer = (
+    <>
+      <View style={{ flex: 1 }}>
+        <Text variant="label" numberOfLines={1}>
+          {chosen ? t('form.summary', { day: shortDay(chosen.day), count: people }) : t('form.summaryNone')}
+        </Text>
+        {errors.form ? <ErrorText>{errors.form}</ErrorText> : chosen?.label ? <Text variant="muted">{chosen.label}</Text> : null}
+      </View>
       <Button label={editing ? t('form.save') : t('form.submit')} onPress={submit} busy={busy} />
-      {onCancelEdit ? <Button label={t('form.cancelEdit')} variant="secondary" onPress={onCancelEdit} /> : null}
-    </View>
+    </>
+  );
+
+  return (
+    <Screen footer={footer}>
+      {header}
+      <Card>
+        <Text variant="title">{t('form.whenHeading')}</Text>
+        <DateTiles label={t('form.day')} value={dayId} options={tiles} onChange={setDayId} error={errors.day} />
+        {invite.event.companions_max > 0 ? (
+          <Stepper
+            label={t('form.companions')}
+            value={companions}
+            min={0}
+            max={invite.event.companions_max}
+            onChange={setCompanions}
+            hint={t('form.companionsHint', { max: invite.event.companions_max })}
+          />
+        ) : null}
+      </Card>
+
+      <Card>
+        <Text variant="title">{t('form.detailsHeading')}</Text>
+        <View style={{ gap: theme.space(1.5) }}>
+          {PROFILE_FIELDS.map((f) => (
+            <TextField
+              key={f.key}
+              label={t(f.label)}
+              value={profile[f.key]}
+              onChangeText={(v) => setProfile((p) => ({ ...p, [f.key]: v }))}
+              autoComplete={f.autoComplete}
+              maxLength={f.maxLength}
+            />
+          ))}
+          <TextField label={t('form.email')} value={invite.guest.email} editable={false} hint={t('form.emailHint')} />
+        </View>
+      </Card>
+
+      <Card>
+        <Text variant="title">{t('form.consentHeading')}</Text>
+        <Checkbox label={t('form.consent')} checked={consent} onChange={setConsent} error={errors.consent} />
+        {invite.event.privacy_url ? (
+          <LinkButton label={t('form.privacyLink')} onPress={() => void Linking.openURL(invite.event.privacy_url!)} />
+        ) : null}
+      </Card>
+
+      {onCancelEdit ? <Button label={t('form.cancelEdit')} variant="ghost" onPress={onCancelEdit} /> : null}
+      {after}
+    </Screen>
   );
 }

@@ -31,7 +31,15 @@ export class ApiRequestError extends Error {
 
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal; text?: boolean } = {},
+  init: {
+    method?: string;
+    body?: unknown;
+    /** Sent as is instead of JSON (e.g. a CSV upload); set Content-Type in headers. */
+    rawBody?: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    text?: boolean;
+  } = {},
 ): Promise<T> {
   let res: Response;
   const timeout = new AbortController();
@@ -45,7 +53,7 @@ export async function apiFetch<T>(
         ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...init.headers,
       },
-      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      body: init.rawBody ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
       signal: timeout.signal,
     });
   } catch {

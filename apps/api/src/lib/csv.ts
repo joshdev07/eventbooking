@@ -96,7 +96,17 @@ function escapeCell(value: string, delimiter: string): string {
   return guarded;
 }
 
-export function toCsv(headers: string[], rows: (string | number | boolean | null | undefined)[][], delimiter = ';'): string {
+export type CsvSeparator = ';' | ',';
+
+/**
+ * `sep` query/flag value -> separator. Default `;` (briefing 4.6, German Excel). `comma` is for
+ * spreadsheet apps set to English, which would otherwise show everything in one column.
+ */
+export function csvSeparator(sep: string | undefined): CsvSeparator {
+  return sep === 'comma' ? ',' : ';';
+}
+
+export function toCsv(headers: string[], rows: (string | number | boolean | null | undefined)[][], delimiter: CsvSeparator = ';'): string {
   const lines = [headers.join(delimiter)];
   for (const row of rows) {
     lines.push(row.map((v) => escapeCell(v === null || v === undefined ? '' : String(v), delimiter)).join(delimiter));

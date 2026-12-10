@@ -4,18 +4,19 @@
  */
 import { describe, expect, it } from 'vitest';
 import pg from 'pg';
+import { pgConfig } from '../src/db.js';
 import { migrate } from '../src/migrate.js';
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)('migrations from scratch', () => {
   it('creates all tables and is idempotent', async () => {
-    const admin = new pg.Client({ connectionString: url });
+    const admin = new pg.Client(pgConfig(url!));
     await admin.connect();
     await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
 
     const first = await migrate(url!, () => undefined);
-    expect(first).toContain('0001_init.sql');
+    expect(first).toEqual(expect.arrayContaining(['0001_init.sql', '0002_row_level_security.sql']));
     const second = await migrate(url!, () => undefined);
     expect(second).toEqual([]);
 
@@ -28,6 +29,12 @@ describe.skipIf(!url)('migrations from scratch', () => {
         'outbox', 'registrations', 'schema_migrations', 'staff_access', 'staff_sessions',
       ]),
     );
+
+    // Row level security is on for every table (Supabase's Data API must not reach them).
+    const noRls = await admin.query(
+      `SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relrowsecurity`,
+    );
+    expect(noRls.rows).toEqual([]);
 
     // The partial unique index enforces one active check-in per registration.
     const idx = await admin.query(`SELECT indexdef FROM pg_indexes WHERE indexname = 'checkins_one_active'`);

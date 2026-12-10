@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Event Pass API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.8
   summary: Guest registration, QR tickets, door check-in and adapter API.
   description: |
     Source of truth for the REST API v1 (briefing 4.6). Status: **M0 draft**. Only
@@ -28,6 +28,8 @@ tags:
     description: Door team endpoints. Bearer staff session token from /v1/staff/login.
   - name: admin
     description: Admin and adapter endpoints. Bearer API key (ek_live_...) with scopes.
+  - name: admin-auth
+    description: Admin portal sign-in (email + password) and the signed-in admin's own account and sessions.
 
 security: []
 
@@ -66,6 +68,31 @@ paths:
               schema: { $ref: '#/components/schemas/Invite' }
         '404': { $ref: '#/components/responses/InvalidInvite' }
         '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/public/events/{event_slug}/theme:
+    parameters:
+      - name: event_slug
+        in: path
+        required: true
+        schema: { type: string, examples: [open-house-2027] }
+    get:
+      tags: [public]
+      operationId: getEventTheme
+      summary: Public look of an event (colours, logo, texts) for every app screen
+      description: No personal data. Cacheable for 5 minutes.
+      responses:
+        '200':
+          description: Event theme.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slug, name, theme]
+                properties:
+                  slug: { type: string }
+                  name: { type: string }
+                  theme: { $ref: '#/components/schemas/Theme' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /v1/public/code/resolve:
     post:
@@ -176,6 +203,35 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   # ---------------------------------------------------------------- staff
+  /v1/staff/events:
+    get:
+      tags: [staff]
+      operationId: staffListEvents
+      summary: Events the door team can sign in to (event picker before the PIN)
+      description: Events with an active team PIN whose last day is not over yet. Names and dates only.
+      responses:
+        '200':
+          description: Upcoming and current events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [slug, name, location_text, first_day, last_day]
+                      properties:
+                        slug: { type: string }
+                        name: { type: string }
+                        location_text: { type: [string, 'null'] }
+                        first_day: { type: string, format: date }
+                        last_day: { type: string, format: date }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /v1/staff/login:
     post:
       tags: [staff]
@@ -332,22 +388,29 @@ paths:
     get:
       tags: [staff]
       operationId: staffSearchGuests
-      summary: Name/company search for manual fallback (max 20 rows, door data only)
+      summary: Guest list of a day for the manual fallback, paginated (door data only)
+      description: |
+        Without `q` all guests of the day are listed A-Z; with `q` only names/companies that match.
+        Keyset pagination: pass `next_cursor` from the previous page as `cursor`; `null` means last page.
       security: [{ staffSession: [] }]
       parameters:
         - { name: event_day_id, in: query, required: true, schema: { type: string, format: uuid } }
-        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { name: q, in: query, required: false, schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 25 } }
+        - { name: cursor, in: query, required: false, schema: { type: string, maxLength: 500 } }
       responses:
         '200':
-          description: Matches.
+          description: One page of guests.
           content:
             application/json:
               schema:
                 type: object
+                required: [items, next_cursor]
                 properties:
+                  next_cursor: { type: [string, 'null'], description: 'Cursor for the next page; null on the last page.' }
                   items:
                     type: array
-                    maxItems: 20
+                    maxItems: 50
                     items:
                       type: object
                       properties:
@@ -384,16 +447,220 @@ paths:
       security: [{ staffSession: [] }]
       parameters:
         - { name: event_day_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/CsvSep'
       responses:
         '200':
-          description: CSV, UTF-8 with BOM, `;` separated.
+          description: CSV, UTF-8 with BOM, `;` separated (`,` with `sep=comma`).
           content:
             text/csv:
               schema: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   # ---------------------------------------------------------------- admin
+  /v1/admin/auth/login:
+    post:
+      tags: [admin-auth]
+      operationId: adminLogin
+      summary: Admin portal sign-in with email and password
+      description: |
+        Returns a session token (`eas_...`) used as Bearer token on /v1/admin/*. The session ends after
+        60 minutes without a request or 12 hours after sign-in. 5 wrong passwords lock the account for
+        15 minutes. Rate limited per IP (10 per minute).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, maxLength: 320 }
+                password: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at, idle_timeout_minutes, admin]
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  idle_timeout_minutes: { type: integer }
+                  admin:
+                    type: object
+                    required: [email, must_change_password]
+                    properties:
+                      email: { type: string }
+                      must_change_password: { type: boolean, description: First password; only /v1/admin/auth/* works until it is changed. }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423':
+          description: '`account_locked`, with `Retry-After`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/admin/auth/logout:
+    post:
+      tags: [admin-auth]
+      operationId: adminLogout
+      summary: End the current admin session
+      security: [{ adminSession: [] }]
+      responses:
+        '204': { description: Signed out. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/admin/auth/session:
+    get:
+      tags: [admin-auth]
+      operationId: adminSession
+      summary: The signed-in admin (also while the first password must be changed)
+      security: [{ adminSession: [] }]
+      responses:
+        '200':
+          description: Session owner.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, must_change_password, idle_timeout_minutes]
+                properties:
+                  email: { type: string }
+                  must_change_password: { type: boolean }
+                  idle_timeout_minutes: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/admin/auth/password:
+    post:
+      tags: [admin-auth]
+      operationId: adminChangePassword
+      summary: Change the own password (min. 12 characters); ends all other sessions
+      security: [{ adminSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, maxLength: 200 }
+                new_password: { type: string, minLength: 12, maxLength: 200 }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [other_sessions_ended]
+                properties:
+                  other_sessions_ended: { type: integer }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/admin/auth/sessions:
+    get:
+      tags: [admin-auth]
+      operationId: adminListSessions
+      summary: The own signed-in devices
+      security: [{ adminSession: [] }]
+      responses:
+        '200':
+          description: Active sessions, most recent first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, current, user_agent, created_at, last_seen_at, expires_at]
+                      properties:
+                        id: { type: string, format: uuid }
+                        current: { type: boolean }
+                        user_agent: { type: [string, 'null'] }
+                        created_at: { type: string, format: date-time }
+                        last_seen_at: { type: string, format: date-time }
+                        expires_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/admin/auth/sessions/end-others:
+    post:
+      tags: [admin-auth]
+      operationId: adminEndOtherSessions
+      summary: Sign out all other devices
+      security: [{ adminSession: [] }]
+      responses:
+        '200':
+          description: Number of sessions ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndedSessions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/admin/auth/sessions/{session_id}:
+    delete:
+      tags: [admin-auth]
+      operationId: adminEndSession
+      summary: Sign out one of the own devices
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: session_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Number of sessions ended (0 if it was not yours or already gone).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndedSessions' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/admin/me:
+    get:
+      tags: [admin]
+      operationId: adminWhoAmI
+      summary: Scopes and event binding of the calling API key (admin portal login)
+      security: [{ apiKey: [] }]
+      responses:
+        '200':
+          description: The key's scopes; event_id is set when the key is bound to one event.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scopes, event_id]
+                properties:
+                  scopes: { type: array, items: { type: string } }
+                  event_id: { type: [string, 'null'], format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /v1/admin/events:
+    get:
+      tags: [admin]
+      operationId: adminListEvents
+      summary: Events the key may see (admin portal)
+      security: [{ apiKey: [] }]
+      responses:
+        '200':
+          description: Events, latest event days first. An event-bound key sees only its event.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminEventListItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
     post:
       tags: [admin]
       operationId: adminCreateEvent
@@ -418,6 +685,20 @@ paths:
   /v1/admin/events/{event_id}:
     parameters:
       - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminGetEvent
+      summary: Event config with per-day counts, guest totals and door access (admin portal)
+      security: [{ apiKey: [] }]
+      responses:
+        '200':
+          description: Event dashboard data. Counts only, no personal data.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminEventSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [admin]
       operationId: adminUpdateEvent
@@ -528,6 +809,62 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /v1/admin/events/{event_id}/guest-list:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: adminGuestList
+      summary: Guests A-Z with registration and check-in status, searchable (admin portal)
+      security: [{ apiKey: ['guests:read'] }]
+      parameters:
+        - { name: q, in: query, required: false, description: 'Name, email, company or external id; at least 2 characters.', schema: { type: string, maxLength: 100 } }
+        - { name: event_day_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [not_registered, confirmed, cancelled, checked_in] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, required: false, schema: { type: string, maxLength: 1000 } }
+      responses:
+        '200':
+          description: One page; pass next_cursor to get the next one.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  next_cursor: { type: [string, 'null'] }
+                  items:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/AdminGuestRow' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/guests/{guest_id}/link:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: guest_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      operationId: adminGuestLink
+      summary: One guest's personal link and code (audited), e.g. when the invitation email is lost
+      security: [{ apiKey: ['links:read'] }]
+      responses:
+        '200':
+          description: Link and code. Confidential.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invite_link, invite_code]
+                properties:
+                  invite_link: { type: string, format: uri }
+                  invite_code: { type: string, example: ABCD-EFGH }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/admin/events/{event_id}/registrations:
     parameters:
       - $ref: '#/components/parameters/EventId'
@@ -615,6 +952,8 @@ paths:
         `external_id;email;first_name;last_name;company;job_title;segment;day;party_size;registration_status;registered_at;checked_in;checked_in_at;checked_in_party_size`.
         Times in Europe/Berlin, ISO 8601 with offset.
       security: [{ apiKey: ['exports:read'] }]
+      parameters:
+        - $ref: '#/components/parameters/CsvSep'
       responses:
         '200':
           description: CSV.
@@ -633,6 +972,8 @@ paths:
       summary: Invitation links for the customer's mail merge
       description: Columns `external_id;email;invite_link;invite_code`.
       security: [{ apiKey: ['links:read'] }]
+      parameters:
+        - $ref: '#/components/parameters/CsvSep'
       responses:
         '200':
           description: CSV.
@@ -719,7 +1060,13 @@ components:
     apiKey:
       type: http
       scheme: bearer
-      description: 'API key `ek_live_...`; scopes: events:write, guests:read, guests:write, checkins:read, exports:read, links:read, purge:write.'
+      description: |
+        API key `ek_live_...`; scopes: events:write, guests:read, guests:write, checkins:read, exports:read, links:read, purge:write.
+        The admin portal's session token (`eas_...`, see adminSession) is accepted here too, with every scope except purge:write.
+    adminSession:
+      type: http
+      scheme: bearer
+      description: Admin portal session token `eas_...` from /v1/admin/auth/login (60 min idle timeout, 12 h max).
 
   parameters:
     InviteToken:
@@ -742,6 +1089,12 @@ components:
       in: query
       required: false
       schema: { type: string }
+    CsvSep:
+      name: sep
+      in: query
+      required: false
+      description: CSV separator. `semicolon` (default) suits German Excel; `comma` suits spreadsheet apps set to English.
+      schema: { type: string, enum: [semicolon, comma], default: semicolon }
     Limit:
       name: limit
       in: query
@@ -802,7 +1155,7 @@ components:
               type: string
               enum: [validation_failed, unauthorized, forbidden, not_found, invalid_invite, invalid_code, day_full,
                      registration_closed, consent_required, party_size_invalid, qr_not_released, no_registration,
-                     pin_locked, rate_limited, conflict, internal_error]
+                     pin_locked, account_locked, password_change_required, rate_limited, conflict, internal_error]
             message: { type: string }
             request_id: { type: string }
             details: {}
@@ -849,7 +1202,7 @@ components:
 
     EventPublic:
       type: object
-      required: [slug, name, theme, companions_max, registration_open, qr_released]
+      required: [slug, name, location_text, theme, privacy_url, privacy_version, companions_max, registration_open, qr_released]
       properties:
         slug: { type: string }
         name: { type: string }
@@ -903,6 +1256,76 @@ components:
             created_at: { type: string, format: date-time }
             updated_at: { type: string, format: date-time }
 
+    EndedSessions:
+      type: object
+      required: [ended]
+      properties:
+        ended: { type: integer }
+
+    AdminEventListItem:
+      type: object
+      required: [id, slug, name, location_text, first_day, last_day, registration_open, qr_released_at]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        location_text: { type: [string, 'null'] }
+        first_day: { type: [string, 'null'], format: date }
+        last_day: { type: [string, 'null'], format: date }
+        registration_open: { type: boolean }
+        qr_released_at: { type: [string, 'null'], format: date-time }
+
+    AdminEventSummary:
+      type: object
+      required: [event, days, guests_total, guests_registered, staff_access]
+      properties:
+        event: { $ref: '#/components/schemas/EventAdmin' }
+        guests_total: { type: integer }
+        guests_registered: { type: integer, description: Guests with an active registration. }
+        days:
+          type: array
+          items:
+            type: object
+            required: [event_day_id, day, label, capacity, registration_closed, doors_open, doors_close, registrations, registered_headcount, checked_in_headcount, free]
+            properties:
+              event_day_id: { type: string, format: uuid }
+              day: { type: string, format: date }
+              label: { type: [string, 'null'] }
+              capacity: { type: integer }
+              registration_closed: { type: boolean }
+              doors_open: { type: [string, 'null'], example: '09:00' }
+              doors_close: { type: [string, 'null'], example: '17:00' }
+              registrations: { type: integer }
+              registered_headcount: { type: integer }
+              checked_in_headcount: { type: integer }
+              free: { type: integer }
+        staff_access:
+          type: array
+          items:
+            type: object
+            required: [id, label, active, locked_until, created_at]
+            properties:
+              id: { type: string, format: uuid }
+              label: { type: string }
+              active: { type: boolean }
+              locked_until: { type: [string, 'null'], format: date-time, description: Set while locked after wrong PINs. }
+              created_at: { type: string, format: date-time }
+
+    AdminGuestRow:
+      type: object
+      required: [guest_id, external_id, email, first_name, last_name, company, day, party_size, status, checked_in_at]
+      properties:
+        guest_id: { type: string, format: uuid }
+        external_id: { type: [string, 'null'] }
+        email: { type: string, format: email }
+        first_name: { type: [string, 'null'] }
+        last_name: { type: [string, 'null'] }
+        company: { type: [string, 'null'] }
+        day: { type: [string, 'null'], format: date }
+        party_size: { type: [integer, 'null'] }
+        status: { type: string, enum: [not_registered, confirmed, cancelled, checked_in] }
+        checked_in_at: { type: [string, 'null'], format: date-time }
+
     EventDayConfig:
       type: object
       properties:
@@ -925,6 +1348,7 @@ components:
 
     GuestSelf:
       type: object
+      required: [first_name, last_name, company, job_title, email, locale, preferred_day]
       properties:
         first_name: { type: [string, 'null'] }
         last_name: { type: [string, 'null'] }

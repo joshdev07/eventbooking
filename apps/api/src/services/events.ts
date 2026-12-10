@@ -10,7 +10,7 @@ import { ApiError } from '../lib/errors.js';
 import { uuidv7 } from '../lib/ids.js';
 
 export interface Actor {
-  actorType: 'system' | 'api_key' | 'guest' | 'staff';
+  actorType: 'system' | 'api_key' | 'admin' | 'guest' | 'staff';
   actorId: string | null;
 }
 

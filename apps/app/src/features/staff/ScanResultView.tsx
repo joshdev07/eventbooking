@@ -1,7 +1,7 @@
-import { Pressable, View } from 'react-native';
+import { Pressable, Text as RNText, View } from 'react-native';
+import { Icon } from '@/components/Icon';
 import { useI18n } from '@/i18n/I18nProvider';
 import { formatDay } from '@/lib/format';
-import { Text } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import type { ScanResponse } from './types';
 
@@ -17,10 +17,8 @@ export function ScanResultView({ result, timeZone, onDismiss }: { result: ScanRe
   const time = result.first_checkin_at
     ? new Intl.DateTimeFormat(locale === 'de' ? 'de-DE' : 'en-GB', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(result.first_checkin_at))
     : '';
-  const reason = t(`scan.reason.${result.result}`, {
-    time,
-    day: result.valid_day ? formatDay(result.valid_day, locale) : '',
-  });
+  const reason = t(`scan.reason.${result.result}`, { time, day: result.valid_day ? formatDay(result.valid_day, locale) : '' });
+  const white = { color: '#FFFFFF', textAlign: 'center' as const };
 
   return (
     <Pressable
@@ -41,19 +39,22 @@ export function ScanResultView({ result, timeZone, onDismiss }: { result: ScanRe
         zIndex: 10,
       }}
     >
-      <Text style={{ color: '#FFFFFF', fontSize: 48, fontWeight: '800', textAlign: 'center' }}>{ok ? '✓' : '✕'}</Text>
-      <Text style={{ color: '#FFFFFF', fontSize: 40, fontWeight: '800', textAlign: 'center' }}>
-        {ok ? t('scan.admitted') : t('scan.denied')}
-      </Text>
-      <Text style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '600', textAlign: 'center' }}>{reason}</Text>
+      <View style={{ width: 112, height: 112, borderRadius: 56, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={ok ? 'check' : 'x'} size={64} color="#FFFFFF" strokeWidth={3} />
+      </View>
+      <RNText style={[white, { fontSize: 44, fontWeight: '900', letterSpacing: 1 }]}>{ok ? t('scan.admitted') : t('scan.denied')}</RNText>
+      <View style={{ backgroundColor: 'rgba(0,0,0,0.18)', borderRadius: theme.radius.pill, paddingHorizontal: theme.space(2), paddingVertical: theme.space(1) }}>
+        <RNText style={[white, { fontSize: 20, fontWeight: '700' }]}>{reason}</RNText>
+      </View>
       {result.guest ? (
-        <View style={{ alignItems: 'center', gap: theme.space(0.5) }}>
-          <Text style={{ color: '#FFFFFF', fontSize: 26, fontWeight: '700', textAlign: 'center' }}>{result.guest.name}</Text>
-          {result.guest.company ? <Text style={{ color: '#FFFFFF', fontSize: 18, textAlign: 'center' }}>{result.guest.company}</Text> : null}
+        <View style={{ alignItems: 'center', gap: theme.space(0.5), marginTop: theme.space(1) }}>
+          <RNText style={[white, { fontSize: 28, fontWeight: '800' }]}>{result.guest.name}</RNText>
+          {result.guest.company ? <RNText style={[white, { fontSize: 18, opacity: 0.95 }]}>{result.guest.company}</RNText> : null}
           {result.party_size ? (
-            <Text style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '700', textAlign: 'center' }}>
-              {t('scan.persons', { count: result.party_size })}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space(1), marginTop: theme.space(1) }}>
+              <Icon name="users" size={26} color="#FFFFFF" />
+              <RNText style={[white, { fontSize: 24, fontWeight: '800' }]}>{t('scan.persons', { count: result.party_size })}</RNText>
+            </View>
           ) : null}
         </View>
       ) : null}

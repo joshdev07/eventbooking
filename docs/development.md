@@ -3,7 +3,7 @@
 ## Requirements
 
 - Node.js 22+, npm 10+
-- PostgreSQL 15+ (Docker recommended: `infra/docker-compose.dev.yml`)
+- PostgreSQL 15+: a Supabase project in Frankfurt (current setup, see below) or the Docker database in `infra/docker-compose.dev.yml`
 - For native builds later (M3): EAS account access (company organisation), Xcode/Android Studio optional
 
 ## First run
@@ -12,7 +12,7 @@
 npm install
 copy .env.example .env
 copy apps\app\.env.example apps\app\.env
-docker compose -f infra/docker-compose.dev.yml up -d
+# fill DATABASE_URL in .env (Supabase, see below), or: docker compose -f infra/docker-compose.dev.yml up -d
 npm run build
 npm run db:migrate
 ```
@@ -31,12 +31,34 @@ npm run db:migrate
 | `npm run openapi:lint` | Lint `packages/schema/openapi/openapi.yaml` |
 | `npm run export:web` | Static web build into `apps/app/dist` |
 
-**Start Expo from the app folder, never from the repo root.** Use `npm start` / `npm run dev:app` at the root,
-or `cd apps/app` then `npx expo start`. Running `npx expo start` in the root makes Expo treat the monorepo as the
-app ("Unable to resolve ../../App", a stray root `tsconfig.json`).
+**Start Expo with `npm start` in the repo root** (options pass through, e.g. `npm start -- --clear`), or
+`cd apps/app` then `npx expo start`. `npx expo start` directly in the repo root is blocked on purpose: the root
+`app.config.js` stops it with a message, because Expo would otherwise treat the whole monorepo as the app.
 
 Integration tests need `TEST_DATABASE_URL` (the dev compose file creates `eventpass_test`).
-That database is **wiped** by the tests. Without it, DB tests are skipped.
+That database is **wiped** by the tests (schema `public` is dropped). Without it, DB tests are skipped.
+The tests refuse to start when `TEST_DATABASE_URL` equals `DATABASE_URL`.
+
+## Database on Supabase
+
+1. Create a Supabase project in region **Frankfurt (eu-central-1)** (GDPR, briefing 8). Sign the
+   Supabase DPA before real guest data is stored. Use a second project for the tests: they wipe it.
+2. In the project: **Connect → Session pooler** and copy the URI (IPv4, port 5432). Do not use the
+   transaction pooler (port 6543): the migration lock and transactions need a session.
+   The direct connection (`db.<ref>.supabase.co`) only works over IPv6.
+3. **Project Settings → Database → SSL**: download the CA certificate and store it outside the repo.
+4. In `.env`:
+   ```
+   DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+   TEST_DATABASE_URL=postgresql://postgres.<test-ref>:<password>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+   DATABASE_SSL_CA=C:\secure\supabase-prod-ca.crt
+   ```
+   With `DATABASE_SSL_CA` set, the server certificate is verified and any `sslmode` in the URL is ignored.
+5. `npm run db:migrate`, then seed with the CLI as usual (`event:create`, `seed:demo`, ...).
+6. **Data API**: Event Pass does not use it. Turn it off (Project Settings → Data API). If it stays
+   on, migration `0002` still protects the data: it enables row level security on every table with no policies, so the
+   public `anon` key can read nothing. The API connects as the table owner and is not affected.
+7. Only the API holds the database password. Never put it, or any Supabase key, in `apps/app/.env`.
 
 ## Seed a local event
 
@@ -78,6 +100,7 @@ API (`.env` at repo root, see `.env.example`):
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection |
 | `TEST_DATABASE_URL` | Throwaway DB for integration tests |
+| `DATABASE_SSL_CA` | Path to the database CA certificate (Supabase); enables verified TLS |
 | `PORT`, `HOST`, `LOG_LEVEL` | Server |
 | `APP_ORIGIN` | Public app origin, used for invite links and QR text |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed to call the API |

@@ -3,25 +3,26 @@ import { Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ApiRequestError, apiFetch } from '@/api/client';
 import type { InviteDto } from '@/api/types';
-import { Button, Loading, Screen, Text } from '@/components/ui';
+import { AppHint } from '@/components/AppHint';
+import { Button, EmptyState, Loading, Notice, Screen } from '@/components/ui';
 import { Confirmation } from '@/features/invite/Confirmation';
+import { EventHero } from '@/features/invite/EventHero';
 import { RegistrationForm } from '@/features/invite/RegistrationForm';
+import { TicketView } from '@/features/invite/TicketCard';
 import { useI18n } from '@/i18n/I18nProvider';
-import { fullName } from '@/lib/format';
 import { clearInviteToken, saveInviteToken } from '@/lib/inviteStorage';
 import { clearTicket, loadTicket, type TicketDto } from '@/lib/ticketCache';
-import { TicketView } from '@/features/invite/TicketCard';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type State =
   | { kind: 'loading' }
   | { kind: 'invalid' }
   | { kind: 'offline'; cached: { ticket: TicketDto; eventName: string } | null }
-  | { kind: 'ready'; invite: InviteDto };
+  | { kind: 'ready'; invite: InviteDto; forToken: string };
 
 /**
  * Personal invitation link /i/{invite_token} (Universal Link / App Link target):
- * welcome -> registration form -> confirmation (briefing 3.1).
+ * event header -> booking (date tiles, people, details, consent) -> confirmation and ticket (briefing 3.1).
  */
 export default function Invite() {
   const { t, setOverrides } = useI18n();
@@ -43,7 +44,7 @@ export default function Invite() {
         if (Platform.OS !== 'web') void saveInviteToken(token);
         // Cancelled elsewhere or QR withdrawn: never keep an outdated ticket for offline use.
         if (!invite.registration || !invite.event.qr_released) void clearTicket();
-        setState({ kind: 'ready', invite });
+        setState({ kind: 'ready', invite, forToken: token });
       } catch (e) {
         if (e instanceof ApiRequestError && e.code === 'network_error') {
           // No network: show the saved ticket if there is one (briefing 3.4, T-36).
@@ -59,48 +60,48 @@ export default function Invite() {
   );
 
   useEffect(() => {
+    setEditing(false);
+    setNotice(null);
     void load();
   }, [load]);
 
-  if (state.kind === 'loading') {
+  // Another invitation opened while this screen is mounted (e.g. a second link tapped in the app):
+  // never show the previous guest's data with the new token, not even for one render.
+  if (state.kind === 'loading' || (state.kind === 'ready' && state.forToken !== token)) {
     return <Screen><Loading label={t('invite.loading')} /></Screen>;
   }
+
   if (state.kind === 'invalid') {
     return (
       <Screen>
-        <Text role="alert">{t('error.invite')}</Text>
-        <Button label={t('home.enterCode')} variant="secondary" onPress={() => router.replace('/code')} />
+        <EmptyState icon="ticket" title={t('notFound.heading')} body={t('error.invite')}>
+          <Button label={t('home.enterCode')} icon="key" onPress={() => router.replace('/code')} />
+        </EmptyState>
       </Screen>
     );
   }
+
   if (state.kind === 'offline') {
     return (
       <Screen>
-        {state.cached ? (
-          <>
-            <Text variant="heading">{state.cached.eventName}</Text>
-            <TicketView ticket={state.cached.ticket} offline />
-          </>
-        ) : null}
-        <Text role="alert">{t('error.network')}</Text>
-        <Button label={t('error.retry')} onPress={() => void load()} />
+        {state.cached ? <TicketView ticket={state.cached.ticket} offline eventName={state.cached.eventName} /> : null}
+        <EmptyState icon="wifiOff" title={t('error.network')}>
+          <Button label={t('error.retry')} onPress={() => void load()} />
+        </EmptyState>
       </Screen>
     );
   }
 
   const { invite } = state;
-  const name = fullName(invite.guest);
   const reg = invite.registration;
   const anyOpen = invite.days.some((d) => d.open);
+  const appHint = <AppHint path={`/i/${token}`} />;
+  const noticeEl = notice ? <Notice tone="ok">{notice}</Notice> : null;
 
-  return (
-    <Screen>
-      <Text variant="display">{name ? t('invite.welcome', { name }) : t('invite.welcomeNoName')}</Text>
-      <Text variant="heading">{invite.event.name}</Text>
-      {invite.event.location_text ? <Text variant="muted">{invite.event.location_text}</Text> : null}
-      {notice ? <Text accessibilityLiveRegion="polite">{notice}</Text> : null}
-
-      {reg && !editing ? (
+  if (reg && !editing) {
+    return (
+      <Screen>
+        <EventHero invite={invite} />
         <Confirmation
           token={token}
           invite={{ ...invite, registration: reg }}
@@ -113,27 +114,41 @@ export default function Invite() {
             void load(true);
           }}
         />
-      ) : !invite.event.registration_open ? (
-        <Text>{t('invite.closed')}</Text>
-      ) : !anyOpen && !reg ? (
-        <Text>{t('invite.allFull')}</Text>
-      ) : (
+        {appHint}
+      </Screen>
+    );
+  }
+
+  if (!invite.event.registration_open || (!anyOpen && !reg)) {
+    return (
+      <Screen>
+        <EventHero invite={invite} />
+        {noticeEl}
+        <Notice tone="warning" icon="calendar">{!invite.event.registration_open ? t('invite.closed') : t('invite.allFull')}</Notice>
+        {appHint}
+      </Screen>
+    );
+  }
+
+  return (
+    <RegistrationForm
+      key={reg?.id ?? 'new'}
+      token={token}
+      invite={invite}
+      header={
         <>
-          {!reg ? <Text>{t('invite.intro')}</Text> : null}
-          <RegistrationForm
-            key={reg?.id ?? 'new'}
-            token={token}
-            invite={invite}
-            onSaved={() => {
-              setEditing(false);
-              setNotice(null);
-              void load(true);
-            }}
-            onStale={() => void load(true)}
-            onCancelEdit={reg ? () => setEditing(false) : undefined}
-          />
+          <EventHero invite={invite} />
+          {noticeEl}
         </>
-      )}
-    </Screen>
+      }
+      after={appHint}
+      onSaved={() => {
+        setEditing(false);
+        setNotice(null);
+        void load(true);
+      }}
+      onStale={() => void load(true)}
+      onCancelEdit={reg ? () => setEditing(false) : undefined}
+    />
   );
 }

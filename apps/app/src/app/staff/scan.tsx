@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Vibration, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { ApiRequestError } from '@/api/client';
-import { Button, ErrorText, LinkButton, Screen, Text } from '@/components/ui';
+import { ActionRow, Notice, Screen, Text } from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
 import { Scanner } from '@/features/staff/Scanner';
 import { ScanResultView } from '@/features/staff/ScanResultView';
@@ -63,15 +63,13 @@ export default function ScanScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Screen showSettings={false}>
-        <LinkButton label={`← ${t('staff.back')}`} onPress={() => router.back()} />
-        <Text variant="heading">{t('scan.heading')}</Text>
-        <Text variant="muted">{t('scan.hint')}</Text>
+      <Screen showSettings={false} title={t('scan.heading')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/staff'))}>
+        <Text variant="muted" style={{ textAlign: 'center' }}>{t('scan.hint')}</Text>
         <Scanner active={!result && !checking} onScan={onScan} onUseSearch={() => router.replace('/staff/search')} />
-        {checking ? <Text accessibilityLiveRegion="polite">{t('scan.checking')}</Text> : null}
-        {error ? <ErrorText>{error}</ErrorText> : null}
+        {checking ? <Notice tone="info" icon="scan">{t('scan.checking')}</Notice> : null}
+        {error ? <Notice tone="danger">{error}</Notice> : null}
         <UndoLast />
-        <Button label={t('staff.search')} variant="secondary" onPress={() => router.push('/staff/search')} />
+        <ActionRow icon="search" label={t('staff.search')} onPress={() => router.push('/staff/search')} />
       </Screen>
       {result ? <ScanResultView result={result} timeZone={session.event.timezone} onDismiss={dismiss} /> : null}
     </View>

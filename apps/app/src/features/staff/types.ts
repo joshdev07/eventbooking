@@ -1,34 +1,16 @@
-import type { ScanResult } from '@event-pass/schema/constants';
+/** Team area API types, generated from the OpenAPI file (see src/api/types.ts). */
+import type { operations } from '@event-pass/schema/api-types';
+import type { OverviewDto, ScanResponseDto } from '@/api/types';
 
 /** Response of POST /v1/staff/scan and POST /v1/staff/checkins. */
-export interface ScanResponse {
-  result: ScanResult;
-  color: 'green' | 'red';
-  message?: string;
-  checkin_id?: string;
-  first_checkin_at?: string;
-  valid_day?: string;
-  guest?: { name: string; company: string | null };
-  party_size?: number;
-  day_counts?: { capacity: number; checked_in: number };
-}
+export type ScanResponse = ScanResponseDto;
 
-export interface Overview {
-  event_day_id: string;
-  day: string;
-  capacity: number;
-  registered_headcount: number;
-  checked_in_headcount: number;
-  free_places: number;
-  last_checkin_at: string | null;
-}
+export type Overview = OverviewDto;
 
-export interface GuestHit {
-  registration_id: string;
-  name: string;
-  company: string | null;
-  party_size: number;
-  status: 'registered' | 'checked_in' | 'cancelled';
-  checkin_id: string | null;
-  checked_in_at: string | null;
-}
+type SearchResponse = operations['staffSearchGuests']['responses'][200]['content']['application/json'];
+export type GuestHit = Required<NonNullable<SearchResponse['items']>[number]>;
+export type GuestPage = Omit<SearchResponse, 'items'> & { items: GuestHit[] };
+
+type EventsResponse = operations['staffListEvents']['responses'][200]['content']['application/json'];
+/** Entry of GET /v1/staff/events (event picker before the PIN). */
+export type StaffEventOption = EventsResponse['items'][number];

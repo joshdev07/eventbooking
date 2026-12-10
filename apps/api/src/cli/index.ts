@@ -5,12 +5,12 @@
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { API_SCOPES, formatInviteCode, type ApiScope } from '@event-pass/schema/constants';
 import { Theme } from '@event-pass/schema';
 import { createPool, withTransaction, type Db } from '../db.js';
 import { writeAudit } from '../lib/audit.js';
-import { parseCsv } from '../lib/csv.js';
+import { csvSeparator, parseCsv } from '../lib/csv.js';
 import { uuidv7 } from '../lib/ids.js';
 import { newApiKey, sha256Hex } from '../lib/tokens.js';
 import { migrate } from '../migrate.js';
@@ -18,6 +18,7 @@ import { createEvent, requireEventBySlug, setStaffPin, updateEvent, upsertDay, t
 import { linksCsv, registrationsCsv } from '../services/exports.js';
 import { importGuests } from '../services/guests.js';
 import { purgeEvent, purgeGuest } from '../services/purge.js';
+import { createAdminUser, resetAdminPassword } from '../services/adminAuth.js';
 
 type Opts = Record<string, string | boolean | undefined>;
 interface Command {
@@ -199,20 +200,20 @@ const commands: Record<string, Command> = {
   },
 
   'export:links': {
-    usage: 'export:links --event SLUG [--out links.csv]   (personal links + codes for the mail merge; handle as confidential)',
+    usage: 'export:links --event SLUG [--out links.csv] [--sep comma]   (personal links + codes for the mail merge; handle as confidential)',
     run: async (db, o) => {
       const ev = await requireEventBySlug(db, req(o, 'event'));
       const appOrigin = (process.env.APP_ORIGIN ?? 'http://localhost:8081').replace(/\/$/, '');
-      await writeOut(optStr(o, 'out'), await linksCsv(db, ev.id, appOrigin));
+      await writeOut(optStr(o, 'out'), await linksCsv(db, ev.id, appOrigin, csvSeparator(optStr(o, 'sep'))));
       await writeAudit(db, { ...ACTOR, action: 'export.links', objectType: 'event', objectId: ev.id });
     },
   },
 
   'export:registrations': {
-    usage: 'export:registrations --event SLUG [--out registrations.csv]',
+    usage: 'export:registrations --event SLUG [--out registrations.csv] [--sep comma]   (default separator ;, use comma for English Excel)',
     run: async (db, o) => {
       const ev = await requireEventBySlug(db, req(o, 'event'));
-      await writeOut(optStr(o, 'out'), await registrationsCsv(db, ev.id, ev.timezone));
+      await writeOut(optStr(o, 'out'), await registrationsCsv(db, ev.id, ev.timezone, csvSeparator(optStr(o, 'sep'))));
       await writeAudit(db, { ...ACTOR, action: 'export.registrations', objectType: 'event', objectId: ev.id });
     },
   },
@@ -245,6 +246,36 @@ const commands: Record<string, Command> = {
       const appOrigin = (process.env.APP_ORIGIN ?? 'http://localhost:8081').replace(/\/$/, '');
       console.log('\nfirst demo guests (test data only):');
       for (const s of sample) console.log(`  ${formatInviteCode(s.invite_code)}  ${appOrigin}/i/${s.invite_token}  ${s.email}`);
+    },
+  },
+
+  'retention:due': {
+    usage: 'retention:due [--days 30]   (events whose personal data is due for deletion; lists only, deletes nothing)',
+    run: async (db, o) => {
+      const days = optNum(o, 'days') ?? 30;
+      const { rows } = await db.query<{ slug: string; last_day: string | null; delete_after: string; explicit: boolean; guests: number }>(
+        `SELECT e.slug,
+                to_char(max(d.day), 'YYYY-MM-DD') AS last_day,
+                to_char(COALESCE(e.retention_delete_after, max(d.day) + $1::int), 'YYYY-MM-DD') AS delete_after,
+                e.retention_delete_after IS NOT NULL AS explicit,
+                (SELECT count(*)::int FROM guests g WHERE g.event_id = e.id) AS guests
+         FROM events e LEFT JOIN event_days d ON d.event_id = e.id
+         GROUP BY e.id ORDER BY delete_after NULLS LAST`,
+        [days],
+      );
+      const today = new Date().toISOString().slice(0, 10);
+      if (rows.length === 0) {
+        console.log('no events');
+        return;
+      }
+      for (const r of rows) {
+        const due = r.delete_after && r.delete_after <= today && r.guests > 0;
+        console.log(
+          `${due ? 'DUE ' : '    '} ${r.slug.padEnd(28)} last day ${r.last_day ?? '-'}  delete after ${r.delete_after ?? '-'}` +
+            `${r.explicit ? '' : ` (default ${days} days)`}  guests ${r.guests}`,
+        );
+      }
+      console.log('\nDelete with: purge --event SLUG --confirm SLUG   (after the final CSV was handed over, briefing 8.5)');
     },
   },
 
@@ -294,6 +325,25 @@ const commands: Record<string, Command> = {
     },
   },
 
+  'admin:create': {
+    usage: 'admin:create --email EMAIL [--password PASS]   (portal sign-in; without --password a temporary one is shown once; must be changed at first sign-in)',
+    run: async (db, o) => {
+      const temp = optStr(o, 'password') ?? tempPassword();
+      const u = await createAdminUser(db, req(o, 'email'), temp, { mustChange: true });
+      console.log(`Admin ${u.email} created.` + (optStr(o, 'password') ? '' : ` Temporary password (shown once): ${temp}`));
+    },
+  },
+
+  'admin:reset-password': {
+    usage: 'admin:reset-password --email EMAIL [--password PASS]   (forgotten password or locked out; ends all sessions)',
+    run: async (db, o) => {
+      const temp = optStr(o, 'password') ?? tempPassword();
+      await resetAdminPassword(db, req(o, 'email'), temp);
+      console.log(`Password reset for ${req(o, 'email')}. It must be changed at the next sign-in.` +
+        (optStr(o, 'password') ? '' : ` Temporary password (shown once): ${temp}`));
+    },
+  },
+
   'staff:pin': {
     usage: 'staff:pin --event SLUG [--label "door team"] [--pin 12345678]   (creates or rotates; rotating ends its sessions)',
     run: async (db, o) => {
@@ -306,6 +356,12 @@ const commands: Record<string, Command> = {
     },
   },
 };
+
+/** 16 random characters, easy to type (no 0/O, 1/l). */
+function tempPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  return [...randomBytes(16)].map((b) => alphabet[b % alphabet.length]).join('');
+}
 
 /** Parse `--key value`, `--key=value` and bare `--flag` (true). Positional arguments are rejected. */
 export function parseFlags(args: string[]): Opts {

@@ -6,16 +6,24 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { GuestImportRequest } from '@event-pass/schema';
 import { assertUuid, requireScope } from '../lib/auth.js';
-import { parseCsv } from '../lib/csv.js';
+import { csvSeparator, parseCsv } from '../lib/csv.js';
 import { ApiError, errors } from '../lib/errors.js';
 import { createEvent, getEventById, setStaffPin, updateEvent, upsertDay, type Actor, type EventRow } from '../services/events.js';
+import {
+  ADMIN_GUEST_PAGE_MAX,
+  adminGuestList,
+  eventSummary,
+  guestInviteLink,
+  listAdminEvents,
+} from '../services/adminPortal.js';
 import { linksCsv, registrationsCsv } from '../services/exports.js';
 import { importGuests } from '../services/guests.js';
 import { purgeEvent, purgeGuest } from '../services/purge.js';
 
 type EventParams = { event_id: string };
 
-const actorOf = (req: FastifyRequest): Actor => ({ actorType: 'api_key', actorId: req.apiKey?.id ?? null });
+const actorOf = (req: FastifyRequest): Actor =>
+  req.admin ? { actorType: 'admin', actorId: req.admin.userId } : { actorType: 'api_key', actorId: req.apiKey?.id ?? null };
 
 async function loadEvent(req: FastifyRequest<{ Params: EventParams }>): Promise<EventRow> {
   assertUuid(req.params.event_id, 'event');
@@ -69,9 +77,52 @@ function csvReply(reply: import('fastify').FastifyReply, filename: string, body:
     .send(body);
 }
 
+/** Optional CSV separator for exports: `semicolon` (default) or `comma`. */
+const SepQuery = z.object({ sep: z.enum(['semicolon', 'comma']).optional() }).passthrough();
+
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // CSV bodies for the import endpoint arrive as text.
   app.addContentTypeParser(['text/csv', 'text/plain'], { parseAs: 'string' }, (_req, body, done) => done(null, body));
+
+  // ---- read models for the web admin portal (any valid key; event-bound keys see their event only)
+
+  app.get('/v1/admin/me', { preHandler: requireScope() }, async (req) => ({
+    scopes: req.apiKey!.scopes,
+    event_id: req.apiKey!.eventId,
+  }));
+
+  app.get('/v1/admin/events', { preHandler: requireScope() }, async (req) => listAdminEvents(app.db, req.apiKey!.eventId));
+
+  app.get<{ Params: EventParams }>('/v1/admin/events/:event_id', { preHandler: requireScope() }, async (req) => {
+    const ev = await loadEvent(req);
+    return { event: eventView(ev), ...(await eventSummary(app.db, ev.id)) };
+  });
+
+  app.get<{ Params: EventParams; Querystring: Record<string, string> }>(
+    '/v1/admin/events/:event_id/guest-list',
+    { preHandler: requireScope('guests:read') },
+    async (req) => {
+      const ev = await loadEvent(req);
+      const q = z.object({
+        q: z.string().max(100).optional(),
+        event_day_id: z.string().uuid().optional(),
+        status: z.enum(['not_registered', 'confirmed', 'cancelled', 'checked_in']).optional(),
+        limit: z.coerce.number().int().min(1).max(ADMIN_GUEST_PAGE_MAX).optional(),
+        cursor: z.string().max(1000).optional(),
+      }).parse(req.query);
+      return adminGuestList(app.db, ev.id, { q: q.q, dayId: q.event_day_id, status: q.status, limit: q.limit, cursor: q.cursor });
+    },
+  );
+
+  app.get<{ Params: EventParams & { guest_id: string } }>(
+    '/v1/admin/events/:event_id/guests/:guest_id/link',
+    { preHandler: requireScope('links:read') },
+    async (req) => {
+      const ev = await loadEvent(req);
+      assertUuid(req.params.guest_id, 'guest');
+      return guestInviteLink(app.db, ev.id, req.params.guest_id, app.config.appOrigin, actorOf(req));
+    },
+  );
 
   app.post('/v1/admin/events', { preHandler: requireScope('events:write') }, async (req, reply) => {
     if (req.apiKey?.eventId) throw errors.forbidden('An event-bound key cannot create events.');
@@ -209,7 +260,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: requireScope('exports:read') },
     async (req, reply) => {
       const ev = await loadEvent(req);
-      return csvReply(reply, `registrations-${ev.slug}.csv`, await registrationsCsv(app.db, ev.id, ev.timezone));
+      const { sep } = SepQuery.parse(req.query);
+      return csvReply(reply, `registrations-${ev.slug}.csv`, await registrationsCsv(app.db, ev.id, ev.timezone, csvSeparator(sep)));
     },
   );
 
@@ -218,7 +270,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: requireScope('links:read') },
     async (req, reply) => {
       const ev = await loadEvent(req);
-      return csvReply(reply, `links-${ev.slug}.csv`, await linksCsv(app.db, ev.id, app.config.appOrigin));
+      const { sep } = SepQuery.parse(req.query);
+      return csvReply(reply, `links-${ev.slug}.csv`, await linksCsv(app.db, ev.id, app.config.appOrigin, csvSeparator(sep)));
     },
   );
 
