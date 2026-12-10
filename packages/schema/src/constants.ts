@@ -97,6 +97,13 @@ export const ROUTES = {
 export const COMPANIONS_MAX_LIMIT = 3;
 export const PARTY_SIZE_MAX = 4;
 
+/** Guest fields a CSV import can fill; the admin maps the file's columns onto them on upload. */
+export const GUEST_IMPORT_FIELDS = [
+  'email', 'first_name', 'last_name', 'company', 'companions',
+  'job_title', 'locale', 'segment', 'external_id', 'preferred_day',
+] as const;
+export type GuestImportField = (typeof GUEST_IMPORT_FIELDS)[number];
+
 /** Rate limit defaults (6.4); configurable in the API. */
 export const RATE_LIMITS = {
   codeResolvePerIpPerMinute: 10,

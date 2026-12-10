@@ -1,9 +1,11 @@
 /**
  * Guest import (bulk upsert), briefing 4.6 and T-01/T-02.
- * Upsert key: external_id if present, else email (case insensitive). Existing guests keep
- * their invite token and code. Rejects are reported per row, never dropped silently.
+ * Upsert key: email, case insensitive (client decision 2026-12-10, D2). Re-imports work at any
+ * time up to the event: existing guests keep their invite token, code and booking. external_id
+ * is stored as data only. Rejects are reported per row, never dropped silently.
  */
 import { GuestImportRow } from '@event-pass/schema';
+import { GUEST_IMPORT_FIELDS, type GuestImportField } from '@event-pass/schema/constants';
 import type { Db, DbClient } from '../db.js';
 import { writeAudit } from '../lib/audit.js';
 import { ApiError } from '../lib/errors.js';
@@ -12,7 +14,7 @@ import { writeOutbox } from '../lib/outbox.js';
 import { newInviteCode, newToken } from '../lib/tokens.js';
 import type { Actor } from './events.js';
 
-export type RejectReason = 'missing_email' | 'invalid_email' | 'duplicate_in_file' | 'invalid_field' | 'email_conflict';
+export type RejectReason = 'missing_email' | 'invalid_email' | 'duplicate_in_file' | 'invalid_field' | 'external_id_conflict';
 
 export interface ImportReport {
   batch_id: string | null;
@@ -25,8 +27,8 @@ export interface ImportReport {
   rejects: { row: number; reason: RejectReason; field?: string }[];
 }
 
-const FIELDS = ['external_id', 'email', 'first_name', 'last_name', 'company', 'job_title', 'locale', 'segment', 'preferred_day'] as const;
-type Field = (typeof FIELDS)[number];
+const FIELDS = GUEST_IMPORT_FIELDS;
+type Field = GuestImportField;
 type CleanRow = Record<Field, string | null>;
 
 interface ExistingGuest extends CleanRow {
@@ -47,6 +49,8 @@ function clean(raw: unknown): Record<string, string | null> {
   }
   if (out.locale) out.locale = out.locale.toLowerCase();
   if (out.email) out.email = out.email.toLowerCase();
+  // "02" and "2" are the same value; keeps re-imports "unchanged".
+  if (out.companions && /^\d+$/.test(out.companions)) out.companions = String(Number(out.companions));
   return out;
 }
 
@@ -60,6 +64,7 @@ export function guestPayload(g: Partial<CleanRow>): Record<string, unknown> {
     job_title: g.job_title ?? null,
     segment: g.segment ?? null,
     locale: g.locale ?? null,
+    companions: g.companions != null ? Number(g.companions) : null,
   };
 }
 
@@ -94,14 +99,14 @@ async function runImport(
 ): Promise<ImportReport> {
   const existing = await c.query<ExistingGuest>(
     `SELECT id, external_id, email::text AS email, first_name, last_name, company, job_title, locale, segment,
-            to_char(preferred_day, 'YYYY-MM-DD') AS preferred_day
+            to_char(preferred_day, 'YYYY-MM-DD') AS preferred_day, companions_max::text AS companions
      FROM guests WHERE event_id = $1`,
     [eventId],
   );
   const byEmail = new Map<string, ExistingGuest>();
   const byExternal = new Map<string, ExistingGuest>();
   for (const g of existing.rows) {
-    byEmail.set((g.email ?? "").toLowerCase(), g);
+    byEmail.set((g.email ?? '').toLowerCase(), g);
     if (g.external_id) byExternal.set(g.external_id, g);
   }
   const codes = new Set(
@@ -139,28 +144,21 @@ async function runImport(
     }
     const g = r as CleanRow;
     const email = g.email!;
-    if (seenEmail.has(email) || (g.external_id && seenExternal.has(g.external_id))) {
+    if (seenEmail.has(email)) {
       reject(rowNo, 'duplicate_in_file');
       continue;
     }
     seenEmail.add(email);
-    if (g.external_id) seenExternal.add(g.external_id);
 
-    let match = g.external_id ? byExternal.get(g.external_id) : undefined;
-    if (!match) {
-      const byMail = byEmail.get(email);
-      if (byMail && g.external_id && byMail.external_id && byMail.external_id !== g.external_id) {
-        // Same email already belongs to another source record.
-        reject(rowNo, 'email_conflict');
+    // The key is the email. external_id is data; it must not already belong to another guest.
+    const match = byEmail.get(email);
+    if (g.external_id) {
+      const owner = byExternal.get(g.external_id);
+      if ((owner && owner.id !== match?.id) || seenExternal.has(g.external_id)) {
+        reject(rowNo, 'external_id_conflict');
         continue;
       }
-      match = byMail;
-    } else {
-      const other = byEmail.get(email);
-      if (other && other.id !== match.id) {
-        reject(rowNo, 'email_conflict');
-        continue;
-      }
+      seenExternal.add(g.external_id);
     }
 
     if (match) {
@@ -175,15 +173,14 @@ async function runImport(
       }
       await c.query(
         `UPDATE guests SET external_id = $2, email = $3, first_name = $4, last_name = $5, company = $6, job_title = $7,
-                locale = COALESCE($8, locale), segment = $9, preferred_day = $10, deleted_at = NULL
+                locale = COALESCE($8, locale), segment = $9, preferred_day = $10, companions_max = $11, deleted_at = NULL
          WHERE id = $1`,
         [match.id, next.external_id, next.email, next.first_name, next.last_name, next.company, next.job_title,
-          next.locale, next.segment, next.preferred_day],
+          next.locale, next.segment, next.preferred_day, next.companions],
       );
       await writeOutbox(c, eventId, 'guest.updated', match.id, guestPayload(next));
-      if (match.email !== next.email) byEmail.delete(match.email ?? "");
+      if (match.external_id && match.external_id !== next.external_id) byExternal.delete(match.external_id);
       Object.assign(match, next);
-      byEmail.set(email, match);
       if (next.external_id) byExternal.set(next.external_id, match);
       report.updated++;
       perRow.push({ row: rowNo, result: 'updated' });
@@ -196,10 +193,10 @@ async function runImport(
     codes.add(code);
     await c.query(
       `INSERT INTO guests (id, event_id, external_id, email, first_name, last_name, company, job_title, locale, segment,
-                           preferred_day, invite_token, invite_code, source)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9,'de'),$10,$11,$12,$13,$14)`,
+                           preferred_day, companions_max, invite_token, invite_code, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9,'de'),$10,$11,$12,$13,$14,$15)`,
       [id, eventId, g.external_id, email, g.first_name, g.last_name, g.company, g.job_title, g.locale, g.segment,
-        g.preferred_day, newToken(), code, opts.source],
+        g.preferred_day, g.companions, newToken(), code, opts.source],
     );
     await writeOutbox(c, eventId, 'guest.created', id, guestPayload(g));
     const created: ExistingGuest = { ...g, id };

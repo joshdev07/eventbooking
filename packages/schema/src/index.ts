@@ -98,6 +98,8 @@ export const GuestImportRow = z.object({
   locale: z.enum(LOCALES).nullish(),
   segment: z.string().max(100).nullish(),
   preferred_day: isoDate.nullish(),
+  /** Companions this guest may bring (0-3); empty = the event's companions_max. Capped by the event. */
+  companions: z.coerce.number().int().min(0).max(COMPANIONS_MAX_LIMIT).nullish(),
 });
 export type GuestImportRow = z.infer<typeof GuestImportRow>;
 

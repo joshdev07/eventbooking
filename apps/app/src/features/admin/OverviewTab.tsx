@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Badge, Button, Checkbox, Notice, StatTile, TextField } from '@/components/ui';
+import { Badge, Button, Checkbox, Notice, StatTile, Stepper, TextField } from '@/components/ui';
 import { formatDay } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { adminError, useAdmin } from './AdminProvider';
@@ -58,6 +58,8 @@ export function OverviewTab({ summary, reload }: { summary: AdminEventSummary; r
         ) : null}
       />
 
+      <CompanionsSection max={ev.companions_max} canWrite={canWrite} onSave={(n) => patch({ companions_max: n }, `Companions per guest: ${n}.`)} />
+
       <Section
         title="QR tickets"
         sub={released
@@ -94,6 +96,37 @@ export function OverviewTab({ summary, reload }: { summary: AdminEventSummary; r
       {summary.days.length === 0 ? <Notice tone="warning">This event has no days yet. Add one below so guests can register.</Notice> : null}
       {canWrite ? <AddDay eventId={ev.id} existing={summary.days.map((d) => d.day)} reload={reload} /> : null}
     </View>
+  );
+}
+
+/** Event-wide companion limit (0-3). A value per guest from the import can lower it, never raise it. */
+function CompanionsSection({ max, canWrite, onSave }: { max: number; canWrite: boolean; onSave: (n: number) => Promise<void> }) {
+  const [value, setValue] = useState(max);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Section
+      title="Companions per guest"
+      sub={`Each guest can bring up to ${max} companion(s). A "Companions" column in the import can set a lower number per guest.`}
+    >
+      {canWrite ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
+          <View style={{ minWidth: 280, flex: 1 }}>
+            <Stepper label="Companions" value={value} min={0} max={3} onChange={setValue} />
+          </View>
+          <Button
+            label="Save"
+            icon="check"
+            disabled={value === max}
+            busy={busy}
+            onPress={async () => {
+              setBusy(true);
+              await onSave(value);
+              setBusy(false);
+            }}
+          />
+        </View>
+      ) : null}
+    </Section>
   );
 }
 

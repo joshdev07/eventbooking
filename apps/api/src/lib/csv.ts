@@ -11,7 +11,7 @@ export interface ParsedCsv {
   rows: Record<string, string>[];
 }
 
-function detectDelimiter(text: string): ';' | ',' {
+export function detectDelimiter(text: string): ';' | ',' {
   let inQuotes = false;
   let semi = 0;
   let comma = 0;
