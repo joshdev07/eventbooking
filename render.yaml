@@ -27,9 +27,9 @@ services:
       # Our own Supabase staging project (Session pooler URI). Entered in the Render dashboard.
       - key: DATABASE_URL
         sync: false
-      # Supabase CA certificate, uploaded as a Render secret file named supabase-ca.crt
+      # Supabase CA certificate: the PEM text pasted into the Render dashboard (a file path also works).
       - key: DATABASE_SSL_CA
-        value: /etc/secrets/supabase-ca.crt
+        sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_INITIAL_PASSWORD

@@ -34,8 +34,8 @@ The free API sleeps after 15 minutes without traffic; the first request then tak
 ## 2. Render (API)
 
 1. New > **Blueprint**, connect the GitHub repo, branch `main`.
-2. Enter `DATABASE_URL` (same URI), `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD` (long, random, from the password manager).
-3. API service > Environment > **Secret Files**: add `supabase-ca.crt` with the certificate content.
+2. Enter `DATABASE_URL` (same URI), `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD` (at least 12 characters, from the password manager).
+3. `DATABASE_SSL_CA`: paste the whole CA certificate text (from `-----BEGIN CERTIFICATE-----` to `-----END CERTIFICATE-----`). Line breaks may be lost; the API restores them.
 4. Check the service URL is `event-pass-staging-api.onrender.com` and `/v1/health` answers.
 
 ## 3. Vercel (web)
