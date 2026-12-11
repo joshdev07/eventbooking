@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Event Pass API
-  version: 1.0.0-draft.10
+  version: 1.0.0-draft.11
   summary: Guest registration, QR tickets, door check-in and adapter API.
   description: |
     Source of truth for the REST API v1 (briefing 4.6). Status: **M0 draft**. Only
@@ -1106,6 +1106,40 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/admin/events/{event_id}/delete:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: adminDeleteEvent
+      summary: Delete the event and everything in it (decision D17); cannot be undone
+      description: "Signed-in portal admins, or API keys with purge:write. Removes guests, registrations, check-ins, days, door team access, event-bound API keys, import history and change-feed entries. `confirm` must read `confirm delete <event name>` (spaces and letter case are ignored)."
+      security: [{ apiKey: ['purge:write'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: string, maxLength: 300, examples: ['confirm delete Open House 2027'] }
+      responses:
+        '200':
+          description: Event deleted; counts of deleted rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted, counts]
+                properties:
+                  deleted: { type: boolean, const: true }
+                  counts: { type: object, additionalProperties: { type: integer } }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
 components:
   securitySchemes:

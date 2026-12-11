@@ -27,6 +27,7 @@ const PATHS = {
   x: 'M6 6l12 12M18 6L6 18',
   minus: 'M5 12h14',
   plus: 'M12 5v14M5 12h14',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
 } as const;
 
 export type IconName = keyof typeof PATHS;

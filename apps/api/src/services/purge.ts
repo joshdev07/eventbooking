@@ -70,3 +70,39 @@ export async function purgeGuest(
     return counts;
   });
 }
+
+/** The text the admin must type to delete an event (decision D17). */
+export function deleteConfirmText(eventName: string): string {
+  return `confirm delete ${eventName}`;
+}
+
+/** Spaces and letter case do not matter; the words and the event name do. */
+export function deleteConfirmMatches(typed: string, eventName: string): boolean {
+  const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+  return norm(typed) === norm(deleteConfirmText(eventName));
+}
+
+/**
+ * Delete an event and everything that belongs to it (decision D17): guests, registrations,
+ * check-ins, days, door team access and sessions, event-bound API keys, import history and its
+ * change-feed entries. Personal data in the audit log is scrubbed as in a purge; the audit log
+ * keeps one entry with the counts. Cannot be undone.
+ */
+export async function deleteEvent(db: Db, eventId: string, actor: Actor): Promise<PurgeCounts> {
+  return withTransaction(db, async (c) => {
+    const ev = await c.query<{ slug: string }>('SELECT slug FROM events WHERE id = $1 FOR UPDATE', [eventId]);
+    if (!ev.rows[0]) throw new ApiError(404, 'not_found', 'Event not found.');
+    const guestIds = (await c.query<{ id: string }>('SELECT id FROM guests WHERE event_id = $1', [eventId])).rows.map((r) => r.id);
+    const counts = await purgeGuests(c, eventId, guestIds);
+    const del = async (sql: string) => (await c.query(sql, [eventId])).rowCount ?? 0;
+    counts.outbox_deleted = await del('DELETE FROM outbox WHERE event_id = $1');
+    counts.import_batches = await del('DELETE FROM import_batches WHERE event_id = $1');
+    counts.staff_sessions = await del('DELETE FROM staff_sessions WHERE staff_access_id IN (SELECT id FROM staff_access WHERE event_id = $1)');
+    counts.staff_access = await del('DELETE FROM staff_access WHERE event_id = $1');
+    counts.api_keys = await del('DELETE FROM api_keys WHERE event_id = $1');
+    counts.days = await del('DELETE FROM event_days WHERE event_id = $1');
+    await c.query('DELETE FROM events WHERE id = $1', [eventId]);
+    await writeAudit(c, { ...actor, action: 'event.delete', objectType: 'event', objectId: eventId, detail: { slug: ev.rows[0].slug, ...counts } });
+    return counts;
+  });
+}

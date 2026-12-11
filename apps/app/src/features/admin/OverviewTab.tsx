@@ -4,6 +4,7 @@ import { Badge, Button, Checkbox, Notice, StatTile, Stepper, TextField } from '@
 import { formatDay } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 import { adminError, useAdmin } from './AdminProvider';
+import { DeleteEventSection } from './DeleteEvent';
 import { ConfirmButton, formatDateTime, Section } from './parts';
 import type { AdminDay, AdminEventSummary } from './types';
 
@@ -95,6 +96,7 @@ export function OverviewTab({ summary, reload }: { summary: AdminEventSummary; r
       ))}
       {summary.days.length === 0 ? <Notice tone="warning">This event has no days yet. Add one below so guests can register.</Notice> : null}
       {canWrite ? <AddDay eventId={ev.id} existing={summary.days.map((d) => d.day)} reload={reload} /> : null}
+      {canWrite ? <DeleteEventSection summary={summary} /> : null}
     </View>
   );
 }
