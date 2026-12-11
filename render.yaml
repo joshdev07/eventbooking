@@ -1,9 +1,8 @@
-# Render Blueprint: STAGING (docs/staging-render.md).
-# Web and API look like one site to the browser: the static site proxies /v1/* and the two
-# association files to the API, the same layout as infra/caddy/Caddyfile in production. So the
-# CSP (connect-src 'self') and the invite links work unchanged.
+# Render Blueprint: STAGING API only (docs/staging-render.md). The web app is on Vercel (vercel.json),
+# which proxies /v1/* and the two association files to this service, the same layout as
+# infra/caddy/Caddyfile in production. So the CSP (connect-src 'self') and invite links work unchanged.
 # Service names are generic on purpose: no customer name in this public repo.
-# If Render gives a service a different URL (name taken), update the URLs below.
+# If Render or Vercel gives a different URL (name taken), update it here and in vercel.json.
 services:
   - type: web
     name: event-pass-staging-api
@@ -22,9 +21,9 @@ services:
       - key: TRUST_PROXY
         value: "true"
       - key: APP_ORIGIN
-        value: https://event-pass-staging-web.onrender.com
+        value: https://event-pass-staging.vercel.app
       - key: CORS_ORIGINS
-        value: https://event-pass-staging-web.onrender.com
+        value: https://event-pass-staging.vercel.app
       # Our own Supabase staging project (Session pooler URI). Entered in the Render dashboard.
       - key: DATABASE_URL
         sync: false
@@ -36,74 +35,3 @@ services:
       - key: ADMIN_INITIAL_PASSWORD
         sync: false
 
-  - type: web
-    name: event-pass-staging-web
-    runtime: static
-    buildCommand: npm ci && npm run build && npm run export:web && node infra/check-csp.mjs apps/app/dist
-    staticPublishPath: ./apps/app/dist
-    autoDeploy: true
-    envVars:
-      - key: NODE_VERSION
-        value: "22"
-      # Same origin as the page: requests go through the /v1 rewrite below.
-      - key: EXPO_PUBLIC_API_URL
-        value: https://event-pass-staging-web.onrender.com
-    routes:
-      - type: rewrite
-        source: /v1/*
-        destination: https://event-pass-staging-api.onrender.com/v1/*
-      - type: rewrite
-        source: /.well-known/apple-app-site-association
-        destination: https://event-pass-staging-api.onrender.com/.well-known/apple-app-site-association
-      - type: rewrite
-        source: /.well-known/assetlinks.json
-        destination: https://event-pass-staging-api.onrender.com/.well-known/assetlinks.json
-      # Static export: pages are <route>.html (Caddy: try_files {path}.html); dynamic segments
-      # are files named [param].html. Fixed pages first, first match wins.
-      - type: rewrite
-        source: /code
-        destination: /code.html
-      - type: rewrite
-        source: /settings
-        destination: /settings.html
-      - type: rewrite
-        source: /staff/scan
-        destination: /staff/scan.html
-      - type: rewrite
-        source: /staff/search
-        destination: /staff/search.html
-      - type: rewrite
-        source: /admin/new
-        destination: /admin/new.html
-      - type: rewrite
-        source: /admin/settings
-        destination: /admin/settings.html
-      - type: rewrite
-        source: /admin/*
-        destination: /admin/[eventId].html
-      - type: rewrite
-        source: /i/*
-        destination: /i/[token].html
-      - type: rewrite
-        source: /t/*
-        destination: /t/[token].html
-    headers:
-      # Keep in sync with infra/caddy/Caddyfile (infra/check-csp.mjs checks the build against it).
-      - path: /*
-        name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self' 'sha256-67fhrP0+BkBqmgGGXTtgiVO/9EQs3QruYNU/7fnRkI8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-      - path: /*
-        name: X-Content-Type-Options
-        value: nosniff
-      - path: /*
-        name: Referrer-Policy
-        value: no-referrer
-      - path: /*
-        name: Permissions-Policy
-        value: camera=(self), microphone=(), geolocation=()
-      - path: /*
-        name: X-Frame-Options
-        value: DENY
-      - path: /_expo/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable
