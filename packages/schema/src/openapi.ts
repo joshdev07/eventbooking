@@ -43,6 +43,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/public/theme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * App-wide look (colours, logo), the same on every screen
+         * @description Guest, door team and admin screens all use this look (decision D16). No personal data. Cacheable for 5 minutes. Empty object until a look is set.
+         */
+        get: operations["getAppTheme"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/public/events/{event_slug}/theme": {
         parameters: {
             query?: never;
@@ -759,6 +779,18 @@ export interface components {
         Token: string;
         /** @enum {string} */
         Locale: "de" | "en";
+        /** @description App-wide colours and logo (decision D16). */
+        AppLook: {
+            /** Format: uri */
+            logo_url?: string;
+            colors?: {
+                primary?: string;
+                accent?: string;
+                text?: string;
+                surface?: string;
+                line?: string;
+            };
+        };
         Theme: {
             /** Format: uri */
             logo_url?: string;
@@ -1264,6 +1296,28 @@ export interface operations {
             };
             404: components["responses"]["InvalidInvite"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    getAppTheme: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description App-wide look. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        theme: components["schemas"]["AppLook"];
+                    };
+                };
+            };
         };
     };
     getEventTheme: {

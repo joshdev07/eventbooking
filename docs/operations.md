@@ -61,7 +61,8 @@ Locally: `npm run cli -- <command>`. All actions are written to `audit_log`.
 |---|---|
 | Create event | `event:create --slug ... --name ...` |
 | Days and capacity | `day:set --event SLUG --day YYYY-MM-DD --capacity 200` |
-| Theme | `theme:set --event SLUG --file theme.json` |
+| Look (colours, logo, every screen) | `theme:set --file theme.json` |
+| Event texts | `theme:set --event SLUG --file theme.json` |
 | Import guests | `guests:import --event SLUG --file landingpage.csv [--dry-run]` |
 | Links for the mail merge | `export:links --event SLUG --out links.csv` (confidential: contains the personal links) |
 | Registrations export | `export:registrations --event SLUG --out registrations.csv` |

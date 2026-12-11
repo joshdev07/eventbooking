@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Event Pass API
-  version: 1.0.0-draft.9
+  version: 1.0.0-draft.10
   summary: Guest registration, QR tickets, door check-in and adapter API.
   description: |
     Source of truth for the REST API v1 (briefing 4.6). Status: **M0 draft**. Only
@@ -68,6 +68,23 @@ paths:
               schema: { $ref: '#/components/schemas/Invite' }
         '404': { $ref: '#/components/responses/InvalidInvite' }
         '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/public/theme:
+    get:
+      tags: [public]
+      operationId: getAppTheme
+      summary: App-wide look (colours, logo), the same on every screen
+      description: "Guest, door team and admin screens all use this look (decision D16). No personal data. Cacheable for 5 minutes. Empty object until a look is set."
+      responses:
+        '200':
+          description: App-wide look.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [theme]
+                properties:
+                  theme: { $ref: '#/components/schemas/AppLook' }
 
   /v1/public/events/{event_slug}/theme:
     parameters:
@@ -1218,6 +1235,21 @@ components:
       type: string
       enum: [de, en]
 
+    AppLook:
+      type: object
+      additionalProperties: false
+      description: App-wide colours and logo (decision D16).
+      properties:
+        logo_url: { type: string, format: uri }
+        colors:
+          type: object
+          additionalProperties: false
+          properties:
+            primary: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            accent: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            text: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            surface: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            line: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
     Theme:
       type: object
       additionalProperties: false

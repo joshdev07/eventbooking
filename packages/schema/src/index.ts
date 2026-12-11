@@ -63,6 +63,10 @@ export const Theme = z
   .strict();
 export type Theme = z.infer<typeof Theme>;
 
+/** App-wide look (colours, logo): the same on every screen, guest, door team and admin (decision D16). */
+export const AppLook = Theme.pick({ logo_url: true, colors: true });
+export type AppLook = z.infer<typeof AppLook>;
+
 export const EventCreate = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/),
   name: z.string().min(1),

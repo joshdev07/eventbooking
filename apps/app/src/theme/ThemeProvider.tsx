@@ -1,12 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Platform, type ViewStyle } from 'react-native';
-import { apiFetch, EVENT_SLUG } from '@/api/client';
+import { apiFetch } from '@/api/client';
 import { getPref, setPref } from '@/lib/prefs';
 
 /**
  * Theme tokens (6.1). Components never hard-code colours; they read these tokens.
- * The event delivers five colours (theme.colors); everything else (page background, soft tints,
- * header gradient, text on coloured surfaces) is derived from them, so a new event palette
+ * The app-wide look delivers five colours (D16); everything else (page background, soft tints,
+ * header gradient, text on coloured surfaces) is derived from them, so a new palette
  * restyles the whole app. The placeholders below are used until the customer's colours arrive.
  */
 export interface ThemeColors {
@@ -126,46 +126,38 @@ export function buildTheme(colors?: Partial<ThemeColors>, logoUrl?: string): The
 
 interface ThemeCtx {
   theme: ThemeTokens;
-  setEventTheme: (colors?: Partial<ThemeColors>, logoUrl?: string) => void;
 }
 
 const ThemeContext = createContext<ThemeCtx | null>(null);
 
-interface EventLook {
+interface AppLook {
   colors?: Partial<ThemeColors>;
   logo_url?: string;
 }
 
-const LOOK_PREF = 'event_theme';
+const LOOK_PREF = 'app_look';
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeTokens>(() => buildTheme());
-  // Set once a screen applies a theme itself (an invitation may belong to another event);
-  // the start-up load below must then not overwrite it.
-  const screenSet = useRef(false);
-  // Stable identity: screens use it in effect dependencies.
-  const setEventTheme = useCallback((colors?: Partial<ThemeColors>, logoUrl?: string) => {
-    screenSet.current = true;
-    setTheme(buildTheme(colors, logoUrl));
-  }, []);
 
-  // Every screen shows the event's look, not only the invitation: last known look from the device
-  // first (no flash of placeholder colours), then the current one from the API.
+  // One look for the whole app, guest, door team and admin screens alike (decision D16), whatever
+  // event a screen shows: last known look from the device first (no flash of placeholder colours),
+  // then the current one from the API.
   useEffect(() => {
     let active = true;
-    const apply = (look: EventLook | null | undefined) => {
-      if (active && look && !screenSet.current) setTheme(buildTheme(look.colors, look.logo_url));
+    const apply = (look: AppLook | null | undefined) => {
+      if (active && look) setTheme(buildTheme(look.colors, look.logo_url));
     };
     void (async () => {
       try {
         const cached = await getPref(LOOK_PREF);
-        if (cached) apply(JSON.parse(cached) as EventLook);
+        if (cached) apply(JSON.parse(cached) as AppLook);
       } catch {
         // ignore a broken cache entry
       }
       try {
-        const r = await apiFetch<{ theme: EventLook }>(`/v1/public/events/${encodeURIComponent(EVENT_SLUG)}/theme`);
-        const look: EventLook = { colors: r.theme.colors, logo_url: r.theme.logo_url };
+        const r = await apiFetch<{ theme: AppLook }>('/v1/public/theme');
+        const look: AppLook = { colors: r.theme.colors, logo_url: r.theme.logo_url };
         apply(look);
         await setPref(LOOK_PREF, JSON.stringify(look));
       } catch {
@@ -176,7 +168,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
-  const value = useMemo<ThemeCtx>(() => ({ theme, setEventTheme }), [theme, setEventTheme]);
+  const value = useMemo<ThemeCtx>(() => ({ theme }), [theme]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

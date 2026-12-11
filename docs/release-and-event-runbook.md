@@ -8,7 +8,7 @@ Before invitations go out (about 11.01.2027):
 
 - [ ] Production host in Germany set up, separate from staging (own server, own database, own `infra/.env`,
       own API keys and PINs). Staging data is never copied to production.
-- [ ] Final theme (colours, logo) and texts applied: `theme:set --event SLUG --file theme.json`; privacy URL and
+- [ ] Final look (colours, logo) applied: `theme:set --file theme.json`; event texts: `theme:set --event SLUG --file theme.json`; privacy URL and
       privacy version from the customer: `event:set --event SLUG --privacy-url ... --privacy-version ...`.
 - [ ] Event days and capacity final (OPEN-1): `day:set ...`; companions setting final (OPEN-11).
 - [ ] Web build for the production domain, `node infra/check-csp.mjs apps/app/dist` OK, deployed.

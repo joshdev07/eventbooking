@@ -55,6 +55,7 @@ Assumptions are built against the briefing defaults and listed here so they can 
 | D13 | **Admin portal (web only)** | The briefing (4.7) asks for a CLI and no admin UI. A small web-only portal at `/admin` was added to reduce operator mistakes; it uses the same admin API (API key, scopes, audit log) and adds only read endpoints. The CLI stays complete. Needs Johannes's OK before it is used in production. Details: [admin-portal.md](admin-portal.md). |
 | D14 | **Companions per guest** (client 2026-12-10) | `events.companions_max` (0–3, per event; 3 for the current event) is the limit. The import may set `companions` per guest (0–3, stored in `guests.companions_max`); the guest may bring `min(guest value or event value, event value)`. An empty cell keeps the stored value. |
 | D15 | **CSV column mapping** (client 2026-12-10) | The CRM export decides its own column names. The portal reads the header (`guests:preview`), suggests a column per field (German and English names) and the admin confirms; the import then gets `columns` (field → column position). Without `columns` the header names must be the field names (CLI, sample file; the CLI also takes `--map`). |
+| D16 | **One look for the whole app** (2026-12-11) | Colours and logo are app-wide, not per event: guest, door team and admin screens all load `GET /v1/public/theme` (stored in `app_settings`, set with `theme:set --file`, no `--event`). An event's own theme keeps only its texts. Branding stays in the database, never in this public repo. |
 
 ## Known limitations at M0
 
