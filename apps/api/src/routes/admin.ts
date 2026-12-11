@@ -19,7 +19,7 @@ import {
 } from '../services/adminPortal.js';
 import { linksCsv, registrationsCsv } from '../services/exports.js';
 import { importGuests } from '../services/guests.js';
-import { purgeEvent, purgeGuest } from '../services/purge.js';
+import { deleteConfirmMatches, deleteConfirmText, deleteEvent, purgeEvent, purgeGuest } from '../services/purge.js';
 
 type EventParams = { event_id: string };
 
@@ -310,6 +310,24 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const ev = await loadEvent(req);
       const body = z.object({ label: z.string().min(1).max(100), pin: z.string() }).parse(req.body);
       return setStaffPin(app.db, ev.id, body.label, body.pin, actorOf(req));
+    },
+  );
+
+  // Delete an event with everything in it (D17). Signed-in portal admins, or API keys with
+  // purge:write (never a plain integration key). The typed text must match on the server too.
+  app.post<{ Params: EventParams }>(
+    '/v1/admin/events/:event_id/delete',
+    { preHandler: requireScope('events:write') },
+    async (req) => {
+      if (!req.admin && !req.apiKey?.scopes.includes('purge:write')) {
+        throw errors.forbidden('Deleting an event needs a signed-in admin or the scope purge:write.');
+      }
+      const ev = await loadEvent(req);
+      const body = z.object({ confirm: z.string().max(300) }).parse(req.body);
+      if (!deleteConfirmMatches(body.confirm, ev.name)) {
+        throw new ApiError(400, 'validation_failed', `Type "${deleteConfirmText(ev.name)}" to delete this event.`);
+      }
+      return { deleted: true, counts: await deleteEvent(app.db, ev.id, actorOf(req)) };
     },
   );
 
