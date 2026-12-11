@@ -7,6 +7,7 @@ import { CodeResolveRequest } from '@event-pass/schema';
 import { normalizeInviteCode } from '@event-pass/schema/constants';
 import { ApiError } from '../lib/errors.js';
 import { writeAudit } from '../lib/audit.js';
+import { getAppLook } from '../services/appLook.js';
 import { getEventById, getEventBySlug } from '../services/events.js';
 import {
   activeRegistration,
@@ -23,6 +24,12 @@ const MINUTE = 60_000;
 
 export async function publicRoutes(app: FastifyInstance): Promise<void> {
   const limits = app.config.rateLimits;
+
+  // App-wide look (colours, logo): the same on every screen, guest, door team and admin (D16).
+  app.get('/v1/public/theme', async (_req, reply) => {
+    reply.header('Cache-Control', 'public, max-age=300');
+    return { theme: await getAppLook(app.db) };
+  });
 
   // Public look of an event (colours, logo, texts), so every screen can use it, not only the invitation.
   // Holds no personal data; unknown and malformed slugs get the same 404.

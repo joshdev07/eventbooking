@@ -50,9 +50,9 @@ Use only the production address: preview deployments have other addresses, which
 ## 4. Event data
 
 1. Sign in at `https://event-pass-staging.vercel.app/admin` with the first admin; change the password; create the event and days.
-2. Apply the event look (the theme file stays outside git):
+2. Apply the look, the same for every screen and event (the theme file stays outside git):
    ```powershell
-   cd apps/api; npx tsx --env-file=../../.env.staging src/cli/index.ts theme:set --event <slug> --file ../../event-theme.local.json
+   cd apps/api; npx tsx --env-file=../../.env.staging src/cli/index.ts theme:set --file ../../event-theme.local.json
    ```
 
 ## 5. Check

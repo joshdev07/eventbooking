@@ -7,7 +7,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes, randomInt } from 'node:crypto';
 import { API_SCOPES, formatInviteCode, type ApiScope } from '@event-pass/schema/constants';
-import { Theme } from '@event-pass/schema';
+import { AppLook, Theme } from '@event-pass/schema';
 import { createPool, withTransaction, type Db } from '../db.js';
 import { writeAudit } from '../lib/audit.js';
 import { csvSeparator, parseCsv } from '../lib/csv.js';
@@ -16,6 +16,7 @@ import { uuidv7 } from '../lib/ids.js';
 import { newApiKey, sha256Hex } from '../lib/tokens.js';
 import { migrate } from '../migrate.js';
 import { createEvent, requireEventBySlug, setStaffPin, updateEvent, upsertDay, type Actor } from '../services/events.js';
+import { setAppLook } from '../services/appLook.js';
 import { linksCsv, registrationsCsv } from '../services/exports.js';
 import { importGuests } from '../services/guests.js';
 import { purgeEvent, purgeGuest } from '../services/purge.js';
@@ -139,10 +140,16 @@ const commands: Record<string, Command> = {
   },
 
   'theme:set': {
-    usage: 'theme:set --event SLUG --file theme.json',
+    usage: 'theme:set --file theme.json [--event SLUG]   (without --event: colours and logo for every screen; with --event: that event\'s theme, used for its texts)',
     run: async (db, o) => {
-      const ev = await requireEventBySlug(db, req(o, 'event'));
-      const theme = Theme.parse(JSON.parse(await readFile(req(o, 'file'), 'utf8')));
+      const raw: unknown = JSON.parse(await readFile(req(o, 'file'), 'utf8'));
+      if (typeof o.event !== 'string') {
+        await setAppLook(db, AppLook.parse(raw), ACTOR);
+        console.log('app-wide look set (every screen)');
+        return;
+      }
+      const ev = await requireEventBySlug(db, o.event);
+      const theme = Theme.parse(raw);
       await updateEvent(db, ev.id, { theme }, ACTOR);
       console.log(`theme set for ${ev.slug}`);
     },

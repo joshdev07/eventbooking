@@ -12,7 +12,6 @@ import { TicketView } from '@/features/invite/TicketCard';
 import { useI18n } from '@/i18n/I18nProvider';
 import { clearInviteToken, saveInviteToken } from '@/lib/inviteStorage';
 import { clearTicket, loadTicket, type TicketDto } from '@/lib/ticketCache';
-import { useTheme } from '@/theme/ThemeProvider';
 
 type State =
   | { kind: 'loading' }
@@ -26,7 +25,6 @@ type State =
  */
 export default function Invite() {
   const { t, setOverrides } = useI18n();
-  const { setEventTheme } = useTheme();
   const router = useRouter();
   const { token: rawToken } = useLocalSearchParams<{ token: string }>();
   const token = (rawToken ?? '').toUpperCase();
@@ -39,7 +37,6 @@ export default function Invite() {
       if (!quiet) setState({ kind: 'loading' });
       try {
         const invite = await apiFetch<InviteDto>(`/v1/public/invites/${encodeURIComponent(token)}`);
-        setEventTheme(invite.event.theme.colors, invite.event.theme.logo_url);
         setOverrides(invite.event.theme.texts ?? {});
         if (Platform.OS !== 'web') void saveInviteToken(token);
         // Cancelled elsewhere or QR withdrawn: never keep an outdated ticket for offline use.
@@ -56,7 +53,7 @@ export default function Invite() {
         }
       }
     },
-    [token, setEventTheme, setOverrides],
+    [token, setOverrides],
   );
 
   useEffect(() => {
