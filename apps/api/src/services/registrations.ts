@@ -25,6 +25,13 @@ export interface GuestRow {
   job_title: string | null;
   locale: 'de' | 'en';
   preferred_day: string | null;
+  /** From the import; NULL = the event's companions_max. */
+  companions_max: number | null;
+}
+
+/** Companions this guest may bring: their own value from the import, never above the event's limit. */
+export function companionsAllowed(guest: Pick<GuestRow, 'companions_max'>, eventMax: number): number {
+  return Math.min(guest.companions_max ?? eventMax, eventMax);
 }
 
 export interface ActiveRegistration {
@@ -44,7 +51,7 @@ export async function findGuestByToken(db: Queryable, token: string, lock = fals
   const normalized = token.length <= 64 ? token.toUpperCase() : '';
   const { rows } = await db.query<GuestRow>(
     `SELECT g.id, g.event_id, g.external_id, g.email::text AS email, g.first_name, g.last_name, g.company, g.job_title, g.locale,
-            to_char(g.preferred_day, 'YYYY-MM-DD') AS preferred_day
+            to_char(g.preferred_day, 'YYYY-MM-DD') AS preferred_day, g.companions_max
      FROM guests g WHERE g.invite_token = $1 AND g.deleted_at IS NULL ${lock ? 'FOR UPDATE' : ''}`,
     [normalized],
   );
@@ -130,8 +137,9 @@ export async function putRegistration(db: Db, token: string, body: unknown): Pro
       // The guest saw an outdated privacy text; the client must reload and ask again.
       throw new ApiError(422, 'consent_required', 'The privacy notice has changed. Please review it again.');
     }
-    if (input.party_size > event.companions_max + 1) {
-      throw new ApiError(422, 'party_size_invalid', `At most ${event.companions_max} companions are allowed.`);
+    const companions = companionsAllowed(guest, event.companions_max);
+    if (input.party_size > companions + 1) {
+      throw new ApiError(422, 'party_size_invalid', `At most ${companions} companions are allowed.`);
     }
 
     const existing = await activeRegistration(client, guest.id);

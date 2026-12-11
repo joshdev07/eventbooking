@@ -44,7 +44,7 @@ working for adapters and scripts.
 | New event | `event:create`, `day:set` | Name, link name (slug), location, privacy link and version, companions, days with places and door times. Registration starts closed unless ticked. Deletion date is set to 30 days after the last day. |
 | Overview | `registration:open/close`, `qr:release/unrelease`, `day:set` | Live counts per day (15 s refresh), change places / label / close one day, add a day. Every change asks for confirmation. |
 | Guests | – | A–Z list, search, filters by day and status, "Copy link" for a guest who lost the email (audited). |
-| Import guests | `guests:import` | "Download sample CSV" shows the format. Choose CSV → automatic check (dry run) with a plain report → Import. |
+| Import guests | `guests:import` | Choose CSV (any column names, e.g. a CRM export) → match the columns to email, first name, last name, company, companions (more fields optional; a suggestion is preselected, the last choice is remembered per event) → check (dry run) with a plain report → Import. Re-import at any time: matched by email, links and bookings stay. |
 | Export | `export:registrations`, `export:links` | Separator `;` (German Excel) or `,` (English Excel). |
 | Door team PIN | `staff:pin` | Create or change; changing signs out all door devices. PIN shown once. |
 | Settings | – | Own password, signed-in devices. |

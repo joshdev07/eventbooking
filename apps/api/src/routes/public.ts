@@ -11,6 +11,7 @@ import { getEventById, getEventBySlug } from '../services/events.js';
 import {
   activeRegistration,
   cancelRegistration,
+  companionsAllowed,
   dayAvailability,
   findGuestByToken,
   putRegistration,
@@ -47,7 +48,8 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
         theme: event.theme,
         privacy_url: event.privacy_url,
         privacy_version: event.privacy_version,
-        companions_max: event.companions_max,
+        // What this guest may book: their own value from the import, capped by the event.
+        companions_max: companionsAllowed(guest, event.companions_max),
         registration_open: event.registration_open,
         qr_released: !!event.qr_released_at && event.qr_released_at.getTime() <= Date.now(),
       },

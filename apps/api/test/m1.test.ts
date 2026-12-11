@@ -62,7 +62,7 @@ describe.skipIf(!TEST_DB)('M1 guest flow and admin API', () => {
     expect(await tokensOf(ctx.db, ev.eventId)).toEqual(before);
   });
 
-  it('import upserts by external_id, else by email; JSON form works', async () => {
+  it('import upserts by email; JSON form works', async () => {
     const before = await tokensOf(ctx.db, ev.eventId);
     const r = await importJson(ctx, ev.eventId, [
       { external_id: 'LP-4', email: 'david@example.com', job_title: 'Plant Manager' },

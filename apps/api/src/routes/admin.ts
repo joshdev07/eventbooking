@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { GuestImportRequest } from '@event-pass/schema';
 import { assertUuid, requireScope } from '../lib/auth.js';
 import { csvSeparator, parseCsv } from '../lib/csv.js';
+import { applyColumns, parseColumnMap, readCsvTable, suggestColumns } from '../lib/importColumns.js';
 import { ApiError, errors } from '../lib/errors.js';
 import { createEvent, getEventById, setStaffPin, updateEvent, upsertDay, type Actor, type EventRow } from '../services/events.js';
 import {
@@ -149,16 +150,43 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // Step 1 of the portal import: the file's columns, a few rows and a suggested mapping. Saves nothing.
   // Literal colon in the path is escaped as '::' for Fastify.
-  app.post<{ Params: EventParams; Querystring: { dry_run?: string; filename?: string } }>(
+  app.post<{ Params: EventParams }>(
+    '/v1/admin/events/:event_id/guests::preview',
+    { preHandler: requireScope('guests:write') },
+    async (req) => {
+      await loadEvent(req);
+      if (typeof req.body !== 'string') throw new ApiError(400, 'validation_failed', 'Send the CSV file as text/csv.');
+      const table = readCsvTable(req.body);
+      if (table.headers.every((h) => h === '')) throw new ApiError(400, 'validation_failed', 'The file has no header line.');
+      return {
+        headers: table.headers,
+        rows_total: table.records.length,
+        sample: table.records.slice(0, 3).map((r) => table.headers.map((_, i) => (r[i] ?? '').trim())),
+        suggested: suggestColumns(table.headers),
+      };
+    },
+  );
+
+  app.post<{ Params: EventParams; Querystring: { dry_run?: string; filename?: string; columns?: string } }>(
     '/v1/admin/events/:event_id/guests::import',
     { preHandler: requireScope('guests:write') },
     async (req) => {
       const ev = await loadEvent(req);
       if (typeof req.body === 'string') {
-        const parsed = parseCsv(req.body);
-        if (!parsed.headers.includes('email')) throw new ApiError(400, 'validation_failed', 'CSV needs an "email" column.');
-        return importGuests(app.db, ev.id, parsed.rows, {
+        let rows: Record<string, string>[];
+        if (req.query.columns) {
+          // Columns chosen by the admin (any header names).
+          const table = readCsvTable(req.body);
+          rows = applyColumns(table.records, parseColumnMap(req.query.columns, table.headers.length));
+        } else {
+          // Without a mapping the header names must be the field names (CLI, sample file).
+          const parsed = parseCsv(req.body);
+          if (!parsed.headers.includes('email')) throw new ApiError(400, 'validation_failed', 'CSV needs an "email" column.');
+          rows = parsed.rows;
+        }
+        return importGuests(app.db, ev.id, rows, {
           dryRun: req.query.dry_run === 'true' || req.query.dry_run === '1',
           source: 'csv',
           filename: req.query.filename?.slice(0, 200) ?? null,

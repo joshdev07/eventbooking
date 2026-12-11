@@ -11,6 +11,7 @@ import { Theme } from '@event-pass/schema';
 import { createPool, withTransaction, type Db } from '../db.js';
 import { writeAudit } from '../lib/audit.js';
 import { csvSeparator, parseCsv } from '../lib/csv.js';
+import { applyColumns, parseColumnMap, readCsvTable } from '../lib/importColumns.js';
 import { uuidv7 } from '../lib/ids.js';
 import { newApiKey, sha256Hex } from '../lib/tokens.js';
 import { migrate } from '../migrate.js';
@@ -186,13 +187,33 @@ const commands: Record<string, Command> = {
   },
 
   'guests:import': {
-    usage: 'guests:import --event SLUG --file landingpage.csv [--dry-run]   (CSV: ; or , ; columns as in the API)',
+    usage:
+      'guests:import --event SLUG --file guests.csv [--dry-run] [--map "email=E-Mail,first_name=Vorname,..."]\n' +
+      '      (CSV: ; or , . Without --map the header names must be the field names; with --map the\n' +
+      '       columns are matched by header name; unknown headers are listed.)',
     run: async (db, o) => {
       const ev = await requireEventBySlug(db, req(o, 'event'));
       const file = req(o, 'file');
-      const parsed = parseCsv(await readFile(file, 'utf8'));
-      if (!parsed.headers.includes('email')) throw new Error('CSV needs an "email" column');
-      const report = await importGuests(db, ev.id, parsed.rows, {
+      const text = await readFile(file, 'utf8');
+      let rows: Record<string, string>[];
+      const map = o.map;
+      if (typeof map === 'string') {
+        const table = readCsvTable(text);
+        const lower = table.headers.map((h) => h.toLowerCase());
+        const columns: Record<string, number> = {};
+        for (const pair of map.split(',')) {
+          const [field, header] = pair.split('=').map((x) => x.trim());
+          const idx = lower.indexOf((header ?? '').toLowerCase());
+          if (!field || idx < 0) throw new Error(`--map ${pair}: column not found. Columns: ${table.headers.join(' | ')}`);
+          columns[field] = idx;
+        }
+        rows = applyColumns(table.records, parseColumnMap(JSON.stringify(columns), table.headers.length));
+      } else {
+        const parsed = parseCsv(text);
+        if (!parsed.headers.includes('email')) throw new Error('CSV needs an "email" column (or use --map)');
+        rows = parsed.rows;
+      }
+      const report = await importGuests(db, ev.id, rows, {
         dryRun: flag(o, 'dry-run'), source: 'csv', filename: path.basename(file), actor: ACTOR,
       });
       console.log(JSON.stringify(report, null, 2));

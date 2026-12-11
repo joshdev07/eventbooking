@@ -209,3 +209,48 @@ export function formatDateTime(iso: string, timeZone: string): string {
     return iso;
   }
 }
+
+/** React Native Web's system font stack; plain DOM elements do not inherit it. */
+const WEB_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+/**
+ * Dropdown for one column of an uploaded file (web only, like the whole portal): the browser's own
+ * <select>, so keyboard and screen readers work and long column lists stay compact.
+ */
+export function ColumnSelect({ label, value, options, onChange, required = false, example }: {
+  label: string;
+  value: number | null;
+  options: string[];
+  onChange: (v: number | null) => void;
+  required?: boolean;
+  example?: string;
+}) {
+  const { theme } = useTheme();
+  const id = `col-${label.replace(/\W+/g, '-').toLowerCase()}`;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.space(1.5) }}>
+      <View style={{ width: 180 }}>
+        <label htmlFor={id} style={{ fontFamily: WEB_FONT, fontWeight: 700, color: theme.colors.text, fontSize: theme.font.body }}>
+          {label}{required ? ' *' : ''}
+        </label>
+      </View>
+      <select
+        id={id}
+        value={value === null ? '' : String(value)}
+        aria-required={required}
+        onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+        style={{
+          minHeight: 44, minWidth: 260, padding: '0 12px', borderRadius: 12, fontSize: theme.font.body, fontFamily: WEB_FONT,
+          border: `1.5px solid ${value === null && required ? theme.colors.danger : theme.colors.line}`,
+          backgroundColor: theme.colors.card, color: theme.colors.text,
+        }}
+      >
+        <option value="">{required ? '— choose a column —' : '— not in the file —'}</option>
+        {options.map((h, i) => (
+          <option key={i} value={String(i)}>{h || `Column ${i + 1}`}</option>
+        ))}
+      </select>
+      <Text variant="muted" numberOfLines={1} style={{ flex: 1, minWidth: 160 }}>{example ? `e.g. ${example}` : ''}</Text>
+    </View>
+  );
+}

@@ -483,6 +483,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/events/{event_id}/guests:preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a CSV's columns for the column mapping. Saves nothing.
+         * @description Returns the header cells as written, the first three rows and a suggested column per guest field (German and English CRM names). Send the chosen mapping as `columns` to guests:import.
+         */
+        post: operations["adminPreviewGuestImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/events/{event_id}/guests:import": {
         parameters: {
             query?: never;
@@ -495,8 +517,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Bulk upsert guests (JSON or CSV). Key external_id, else email (case insensitive).
-         * @description Existing guests keep token and code. Rejects are reported per row, never silently dropped.
+         * Bulk upsert guests (JSON or CSV). Key is the email (case insensitive).
+         * @description Works at any time up to the event. Existing guests keep token, code and booking; external_id is stored as data and must not belong to another guest. Rejects are reported per row, never silently dropped.
          */
         post: operations["adminImportGuests"];
         delete?: never;
@@ -764,6 +786,7 @@ export interface components {
             theme: components["schemas"]["Theme"];
             privacy_url: string | null;
             privacy_version: string | null;
+            /** @description For this guest: their own value from the import, capped by the event's limit. */
             companions_max: number;
             registration_open: boolean;
             qr_released: boolean;
@@ -1011,6 +1034,8 @@ export interface components {
             segment?: string | null;
             /** Format: date */
             preferred_day?: string | null;
+            /** @description Companions this guest may bring; empty = the event's companions_max. Capped by the event. */
+            companions?: number | null;
         };
         ImportReport: {
             /**
@@ -1029,10 +1054,10 @@ export interface components {
                 /** @description 1-based data row number. */
                 row: number;
                 /**
-                 * @description `email_conflict`: the email already belongs to a guest with another external_id.
+                 * @description `external_id_conflict`: the external_id already belongs to a guest with another email.
                  * @enum {string}
                  */
-                reason: "missing_email" | "invalid_email" | "duplicate_in_file" | "invalid_field" | "email_conflict";
+                reason: "missing_email" | "invalid_email" | "duplicate_in_file" | "invalid_field" | "external_id_conflict";
                 field?: string;
             }[];
         };
@@ -2121,11 +2146,50 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    adminPreviewGuestImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Columns, sample rows and suggested mapping. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        headers: string[];
+                        rows_total: number;
+                        sample: string[][];
+                        /** @description Column position (0-based) per guest field, null when no column looks right. */
+                        suggested: {
+                            [key: string]: number | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     adminImportGuests: {
         parameters: {
             query?: {
                 /** @description For the CSV form. */
                 dry_run?: boolean;
+                /** @description CSV form: JSON object guest field -> column position (0-based), e.g. `{"email":5,"first_name":2}`. email is required. Without it the header names must be the field names. */
+                columns?: string;
             };
             header?: never;
             path: {

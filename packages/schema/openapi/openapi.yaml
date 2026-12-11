@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Event Pass API
-  version: 1.0.0-draft.8
+  version: 1.0.0-draft.9
   summary: Guest registration, QR tickets, door check-in and adapter API.
   description: |
     Source of truth for the REST API v1 (briefing 4.6). Status: **M0 draft**. Only
@@ -747,17 +747,56 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /v1/admin/events/{event_id}/guests:preview:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: adminPreviewGuestImport
+      summary: Read a CSV's columns for the column mapping. Saves nothing.
+      description: Returns the header cells as written, the first three rows and a suggested column per guest field (German and English CRM names). Send the chosen mapping as `columns` to guests:import.
+      security: [{ apiKey: ['guests:write'] }]
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        '200':
+          description: Columns, sample rows and suggested mapping.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [headers, rows_total, sample, suggested]
+                properties:
+                  headers: { type: array, items: { type: string } }
+                  rows_total: { type: integer }
+                  sample: { type: array, maxItems: 3, items: { type: array, items: { type: string } } }
+                  suggested:
+                    type: object
+                    description: Column position (0-based) per guest field, null when no column looks right.
+                    additionalProperties: { type: [integer, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /v1/admin/events/{event_id}/guests:import:
     parameters:
       - $ref: '#/components/parameters/EventId'
     post:
       tags: [admin]
       operationId: adminImportGuests
-      summary: Bulk upsert guests (JSON or CSV). Key external_id, else email (case insensitive).
-      description: Existing guests keep token and code. Rejects are reported per row, never silently dropped.
+      summary: Bulk upsert guests (JSON or CSV). Key is the email (case insensitive).
+      description: Works at any time up to the event. Existing guests keep token, code and booking; external_id is stored as data and must not belong to another guest. Rejects are reported per row, never silently dropped.
       security: [{ apiKey: ['guests:write'] }]
       parameters:
         - { name: dry_run, in: query, required: false, schema: { type: boolean, default: false }, description: For the CSV form. }
+        - name: columns
+          in: query
+          required: false
+          schema: { type: string }
+          description: 'CSV form: JSON object guest field -> column position (0-based), e.g. `{"email":5,"first_name":2}`. email is required. Without it the header names must be the field names.'
       requestBody:
         required: true
         content:
@@ -1210,7 +1249,7 @@ components:
         theme: { $ref: '#/components/schemas/Theme' }
         privacy_url: { type: [string, 'null'] }
         privacy_version: { type: [string, 'null'] }
-        companions_max: { type: integer, minimum: 0, maximum: 3 }
+        companions_max: { type: integer, minimum: 0, maximum: 3, description: "For this guest: their own value from the import, capped by the event's limit." }
         registration_open: { type: boolean }
         qr_released: { type: boolean }
 
@@ -1461,6 +1500,7 @@ components:
         locale: { $ref: '#/components/schemas/Locale' }
         segment: { type: [string, 'null'] }
         preferred_day: { type: [string, 'null'], format: date }
+        companions: { type: [integer, 'null'], minimum: 0, maximum: 3, description: "Companions this guest may bring; empty = the event's companions_max. Capped by the event." }
 
     ImportReport:
       type: object
@@ -1480,7 +1520,7 @@ components:
             required: [row, reason]
             properties:
               row: { type: integer, description: 1-based data row number. }
-              reason: { type: string, enum: [missing_email, invalid_email, duplicate_in_file, invalid_field, email_conflict], description: '`email_conflict`: the email already belongs to a guest with another external_id.' }
+              reason: { type: string, enum: [missing_email, invalid_email, duplicate_in_file, invalid_field, external_id_conflict], description: '`external_id_conflict`: the external_id already belongs to a guest with another email.' }
               field: { type: string }
 
     GuestAdmin:

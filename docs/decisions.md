@@ -41,7 +41,7 @@ Assumptions are built against the briefing defaults and listed here so they can 
 | # | Topic | Decision |
 |---|---|---|
 | D1 | **UI language** | Device region decides: a European country (EU, EEA, UK, CH, Balkans, UA, ...) gives German, any other region English. When the device reports no region, a `Europe/...` timezone counts as Europe. The guest can override it in Settings (Automatic / Deutsch / English); the choice is stored on the device. No GPS, no location permission. **This replaces the briefing default "`locale` per guest, default `de`"** for the UI; the language in use is sent with the registration and stored as `guests.locale`. To confirm with Johannes. |
-| D2 | Import of an email that belongs to a guest with a different `external_id` | Rejected as `email_conflict` (never merged silently). |
+| D2 | Import key | **Changed 2026-12-10 (client):** the key is the **email** (case insensitive); re-imports work at any time up to the event and never create duplicates. `external_id` is stored as data; a row whose `external_id` already belongs to a guest with another email is rejected as `external_id_conflict` (never merged silently). Before: key `external_id`, else email; `email_conflict`. |
 | D3 | Import row with empty columns | Empty columns keep the stored value; only filled columns overwrite. Unchanged rows are counted as `unchanged`. |
 | D4 | Day change by the guest | Old registration is cancelled (`registration.cancelled`), a new one is created with a **new ticket token**. Changing only the party size keeps the ticket. |
 | D5 | Change or cancel after check-in | Refused with `409 conflict`. |
@@ -53,6 +53,8 @@ Assumptions are built against the briefing defaults and listed here so they can 
 | D12 | Search engines | All web pages carry `noindex, nofollow` and `no-referrer`. |
 | D10 | Rate limiter | In memory (one API instance). If the API is ever scaled out, the counters move to the database. |
 | D13 | **Admin portal (web only)** | The briefing (4.7) asks for a CLI and no admin UI. A small web-only portal at `/admin` was added to reduce operator mistakes; it uses the same admin API (API key, scopes, audit log) and adds only read endpoints. The CLI stays complete. Needs Johannes's OK before it is used in production. Details: [admin-portal.md](admin-portal.md). |
+| D14 | **Companions per guest** (client 2026-12-10) | `events.companions_max` (0–3, per event; 3 for the current event) is the limit. The import may set `companions` per guest (0–3, stored in `guests.companions_max`); the guest may bring `min(guest value or event value, event value)`. An empty cell keeps the stored value. |
+| D15 | **CSV column mapping** (client 2026-12-10) | The CRM export decides its own column names. The portal reads the header (`guests:preview`), suggests a column per field (German and English names) and the admin confirms; the import then gets `columns` (field → column position). Without `columns` the header names must be the field names (CLI, sample file; the CLI also takes `--map`). |
 
 ## Known limitations at M0
 
