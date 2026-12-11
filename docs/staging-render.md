@@ -1,47 +1,63 @@
-# Staging on Render + our Supabase
+# Staging: Supabase + Render (API) + Vercel (web)
 
 Staging runs on our own accounts. The client's Supabase is used only for production.
 
 | Part | Where | Defined in |
 |---|---|---|
+| Database | Our Supabase project, Frankfurt | migrations run from a local machine |
 | API | Render web service (Docker, Frankfurt, free) | `render.yaml` |
-| Web app | Render static site, proxies `/v1/*` to the API | `render.yaml` |
-| Database | Our Supabase project in Frankfurt | migrations from a local machine |
+| Web app | Vercel, proxies `/v1/*` to the API | `vercel.json` |
+
+The browser only talks to the Vercel address; Vercel forwards API calls to Render. So the CSP
+(`connect-src 'self'`) and invite links work as in production.
+
+Fixed addresses (change both files if a name is taken):
+- Web: `https://event-pass-staging.vercel.app` (`vercel.json` build command, `render.yaml` APP_ORIGIN and CORS_ORIGINS)
+- API: `https://event-pass-staging-api.onrender.com` (`vercel.json` rewrites)
 
 The free API sleeps after 15 minutes without traffic; the first request then takes about a minute.
 
-## 1. Database (Supabase)
+## 1. Supabase
 
-1. Create a Supabase project, region **Frankfurt (eu-central-1)**.
-2. Copy the **Session pooler** URI (Connect) and download the CA certificate (Database settings > SSL).
+1. Create a project, region **Frankfurt (eu-central-1)**.
+2. Connect > copy the **Session pooler** URI. Database settings > SSL > download the CA certificate (save it outside the repo).
 3. Create `.env.staging` in the repo root (git ignores it):
    ```
    DATABASE_URL=<session pooler URI>
-   DATABASE_SSL_CA=C:\secure\supabase-staging-ca.crt
+   DATABASE_SSL_CA=<path to the CA certificate>
    ```
 4. Run the migrations:
    ```powershell
    cd apps/api; npx tsx --env-file=../../.env.staging src/migrate.ts
    ```
 
-## 2. Render
+## 2. Render (API)
 
-1. Render dashboard > **New > Blueprint**, connect the GitHub repo, branch `main`.
-2. Enter the values Render asks for: `DATABASE_URL` (same URI), `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD` (long, random, from the password manager).
-3. API service > Environment > **Secret Files**: add `supabase-ca.crt` with the CA certificate content.
-4. Check the two service URLs. If Render added a suffix (name taken), change the URLs in `render.yaml` and push.
+1. New > **Blueprint**, connect the GitHub repo, branch `main`.
+2. Enter `DATABASE_URL` (same URI), `ADMIN_EMAIL`, `ADMIN_INITIAL_PASSWORD` (long, random, from the password manager).
+3. API service > Environment > **Secret Files**: add `supabase-ca.crt` with the certificate content.
+4. Check the service URL is `event-pass-staging-api.onrender.com` and `/v1/health` answers.
 
-Every push to `main` deploys both services. Migrations are not run on deploy (not available on the free plan): run step 1.4 again when a new migration is added.
+## 3. Vercel (web)
 
-## 3. Event data
+1. Add New > **Project**, import the GitHub repo.
+2. Project name **event-pass-staging**, Root Directory: repo root (leave empty). Framework: Other. Build settings come from `vercel.json`.
+3. Settings > General > Node.js version **22.x**.
+4. Deploy. Check the production URL is `event-pass-staging.vercel.app`.
 
-1. Sign in at `https://<web>/admin` with the first admin; change the password; create the event and days.
+Use only the production address: preview deployments have other addresses, which the API does not accept.
+
+## 4. Event data
+
+1. Sign in at `https://event-pass-staging.vercel.app/admin` with the first admin; change the password; create the event and days.
 2. Apply the event look (the theme file stays outside git):
    ```powershell
    cd apps/api; npx tsx --env-file=../../.env.staging src/cli/index.ts theme:set --event <slug> --file ../../event-theme.local.json
    ```
 
-## 4. Check
+## 5. Check
 
-- `https://<web>/v1/health` returns OK (through the proxy).
+- `https://event-pass-staging.vercel.app/v1/health` returns OK (through the proxy).
 - Home page, an invitation link, `/staff` and `/admin` open; the browser console shows no CSP errors.
+
+Every merge into `main` deploys both. Migrations do not run on deploy: run step 1.4 again when a new migration is added.
