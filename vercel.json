@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "npm run build && EXPO_PUBLIC_API_URL=https://event-pass-staging.vercel.app npm run export:web && node infra/check-csp.mjs apps/app/dist && cd apps/app/dist && cp 'i/[token].html' i/_token.html && cp 't/[token].html' t/_token.html && cp 'admin/[eventId].html' admin/_event.html",
+  "buildCommand": "sh infra/vercel-build.sh",
   "outputDirectory": "apps/app/dist",
   "cleanUrls": true,
   "trailingSlash": false,
