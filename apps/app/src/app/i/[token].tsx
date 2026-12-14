@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ApiRequestError, apiFetch } from '@/api/client';
 import type { InviteDto } from '@/api/types';
@@ -19,6 +19,9 @@ type State =
   | { kind: 'offline'; cached: { ticket: TicketDto; eventName: string } | null }
   | { kind: 'ready'; invite: InviteDto; forToken: string };
 
+/** While a booked guest waits for the QR code, check this often (and when the app comes back to the front). */
+const QR_WAIT_POLL_MS = 30_000;
+
 /**
  * Personal invitation link /i/{invite_token} (Universal Link / App Link target):
  * event header -> booking (date tiles, people, details, consent) -> confirmation and ticket (briefing 3.1).
@@ -32,9 +35,13 @@ export default function Invite() {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  /**
+   * quiet: keep the current screen while loading. background (swipe down, automatic checks): also keep
+   * it when the request fails, so a short network gap never replaces the ticket with an error.
+   */
   const load = useCallback(
-    async (quiet = false) => {
-      if (!quiet) setState({ kind: 'loading' });
+    async (quiet = false, background = false) => {
+      if (!quiet && !background) setState({ kind: 'loading' });
       try {
         const invite = await apiFetch<InviteDto>(`/v1/public/invites/${encodeURIComponent(token)}`);
         setOverrides(invite.event.theme.texts ?? {});
@@ -43,6 +50,7 @@ export default function Invite() {
         if (!invite.registration || !invite.event.qr_released) void clearTicket();
         setState({ kind: 'ready', invite, forToken: token });
       } catch (e) {
+        if (background) return;
         if (e instanceof ApiRequestError && e.code === 'network_error') {
           // No network: show the saved ticket if there is one (briefing 3.4, T-36).
           setState({ kind: 'offline', cached: await loadTicket(token) });
@@ -62,6 +70,25 @@ export default function Invite() {
     void load();
   }, [load]);
 
+  const refresh = useCallback(() => load(true, true), [load]);
+
+  // QR code not released yet: check again regularly and whenever the app returns to the front, so the
+  // ticket appears soon after the admin releases it, without reopening the link.
+  const waitingForQr = state.kind === 'ready' && !!state.invite.registration && !state.invite.event.qr_released;
+  useEffect(() => {
+    if (!waitingForQr) return;
+    const id = setInterval(() => {
+      if (AppState.currentState === 'active') void refresh();
+    }, QR_WAIT_POLL_MS);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void refresh();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+  }, [waitingForQr, refresh]);
+
   // Another invitation opened while this screen is mounted (e.g. a second link tapped in the app):
   // never show the previous guest's data with the new token, not even for one render.
   if (state.kind === 'loading' || (state.kind === 'ready' && state.forToken !== token)) {
@@ -80,7 +107,7 @@ export default function Invite() {
 
   if (state.kind === 'offline') {
     return (
-      <Screen>
+      <Screen onRefresh={() => load(true)}>
         {state.cached ? <TicketView ticket={state.cached.ticket} offline eventName={state.cached.eventName} /> : null}
         <EmptyState icon="wifiOff" title={t('error.network')}>
           <Button label={t('error.retry')} onPress={() => void load()} />
@@ -97,7 +124,7 @@ export default function Invite() {
 
   if (reg && !editing) {
     return (
-      <Screen>
+      <Screen onRefresh={refresh}>
         <EventHero invite={invite} />
         <Confirmation
           token={token}
@@ -118,7 +145,7 @@ export default function Invite() {
 
   if (!invite.event.registration_open || (!anyOpen && !reg)) {
     return (
-      <Screen>
+      <Screen onRefresh={refresh}>
         <EventHero invite={invite} />
         {noticeEl}
         <Notice tone="warning" icon="calendar">{!invite.event.registration_open ? t('invite.closed') : t('invite.allFull')}</Notice>

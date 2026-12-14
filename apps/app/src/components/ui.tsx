@@ -4,11 +4,12 @@
  * tokens (event palette). Accessibility basics (4.10): scalable text, touch targets >= 44 px,
  * labelled inputs, roles and states on controls, errors announced, status never by colour alone.
  */
-import { useId, type ReactNode } from 'react';
+import { useCallback, useId, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text as RNText,
   TextInput,
@@ -51,6 +52,7 @@ export function Screen({
   showHome = true,
   footer,
   wide = false,
+  onRefresh,
 }: {
   children: ReactNode;
   /** Small title in the top bar. */
@@ -64,15 +66,32 @@ export function Screen({
   footer?: ReactNode;
   /** Wider content column for desktop pages (admin portal). */
   wide?: boolean;
+  /** Swipe down to reload (native apps; browsers have their own reload). */
+  onRefresh?: () => Promise<void>;
 }) {
   const { theme } = useTheme();
   const maxWidth = wide ? WIDE_MAX_WIDTH : MAX_WIDTH;
+  const [refreshing, setRefreshing] = useState(false);
+  const pull = useCallback(async () => {
+    if (!onRefresh) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [onRefresh]);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={['top', 'left', 'right']}>
       <TopBar title={title} onBack={onBack} showSettings={showSettings} showHome={showHome} maxWidth={maxWidth} />
       <ScrollView
         contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingHorizontal: theme.space(2), paddingBottom: theme.space(4) }}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl refreshing={refreshing} onRefresh={() => void pull()} colors={[theme.colors.primary]} tintColor={theme.colors.primary} />
+          ) : undefined
+        }
       >
         <View style={{ width: '100%', maxWidth, gap: theme.space(2) }}>{children}</View>
       </ScrollView>
