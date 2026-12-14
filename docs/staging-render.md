@@ -61,3 +61,21 @@ Use only the production address: preview deployments have other addresses, which
 - Home page, an invitation link, `/staff` and `/admin` open; the browser console shows no CSP errors.
 
 Every merge into `main` deploys both. Migrations do not run on deploy: run step 1.4 again when a new migration is added.
+
+## 6. Android preview APK (for the client)
+
+Built in the cloud with EAS (`preview` profile in `apps/app/eas.json`): an APK that talks to the staging
+API and opens `https://event-pass-staging.vercel.app/i/…`, `/code` and `/staff` links directly in the
+app (Android App Links). EAS project: `extra.eas.projectId` in `app.config.ts`.
+
+1. `apps/app/credentials.json` (git-ignored, holds passwords) points EAS to our staging signing key in the
+   folder `eventpass-signing` next to the repo (`credentialsSource: local`). Same key as for local builds,
+   so the fingerprint on Render (`ANDROID_SHA256_FINGERPRINTS`) stays valid.
+2. Build (in `apps/app`, logged in with `npx eas-cli login`):
+   `npx eas-cli build --platform android --profile preview --non-interactive`
+   EAS compiles the shared schema package after install (`eas-build-post-install`). The build page
+   shows the APK download link and QR code to share.
+3. Install the APK; if an older one was installed before the fingerprint was on Render, uninstall first.
+
+Local builds without EAS also work (`npm run android:apk:staging`, needs the Android SDK, a newer
+CMake/ninja on Windows and enough memory); see `scripts/build-android-staging.sh`.

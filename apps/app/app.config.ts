@@ -67,6 +67,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     // No /_sitemap page in the build: it lists all routes and is a development aid only.
     ['expo-router', { sitemap: false }],
+    // Local release builds (no EAS) sign with our own key: see plugins/withReleaseSigning.js.
+    './plugins/withReleaseSigning',
     'expo-secure-store',
     'expo-localization',
     [
@@ -82,5 +84,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ],
   experiments: {
     typedRoutes: true,
+  },
+  extra: {
+    // EAS (Expo build service) project; not a secret.
+    eas: { projectId: 'a503b82f-cf75-47a7-9c11-8b4f031c77dc' },
   },
 });

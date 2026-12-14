@@ -17,9 +17,13 @@
       "extends": "base",
       "distribution": "internal",
       "channel": "preview",
+      "credentialsSource": "local",
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
-        "APP_DOMAIN": "staging.APP_DOMAIN_PLACEHOLDER",
-        "EXPO_PUBLIC_API_URL": "https://staging.APP_DOMAIN_PLACEHOLDER"
+        "APP_DOMAIN": "event-pass-staging.vercel.app",
+        "EXPO_PUBLIC_API_URL": "https://event-pass-staging.vercel.app"
       }
     },
     "production": {
