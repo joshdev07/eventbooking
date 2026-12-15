@@ -1,38 +1,42 @@
 /** Small building blocks for the admin portal (desktop web). */
 import { useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Button, Card, Text } from '@/components/ui';
 import type { IconName } from '@/components/Icon';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /** Tab strip; plain buttons with aria-selected so it reads as tabs. */
+/** Section tabs: one row with an underline under the current tab; swipe sideways when they do not fit. */
 export function Tabs<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   const { theme } = useTheme();
   return (
-    <View role="tablist" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space(1) }}>
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable
-            key={o.value}
-            role="tab"
-            aria-selected={on}
-            accessibilityLabel={o.label}
-            onPress={() => onChange(o.value)}
-            style={{
-              minHeight: 44,
-              paddingHorizontal: theme.space(2),
-              justifyContent: 'center',
-              borderRadius: theme.radius.md,
-              borderWidth: 1.5,
-              borderColor: on ? theme.colors.primary : theme.colors.line,
-              backgroundColor: on ? theme.colors.primarySoft : theme.colors.card,
-            }}
-          >
-            <Text variant="label" style={{ color: on ? theme.colors.primary : theme.colors.text }}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={{ borderBottomWidth: 1, borderBottomColor: theme.colors.line }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space(0.5) }}>
+        <View role="tablist" style={{ flexDirection: 'row', gap: theme.space(0.5) }}>
+          {options.map((o) => {
+            const on = o.value === value;
+            return (
+              <Pressable
+                key={o.value}
+                role="tab"
+                aria-selected={on}
+                accessibilityLabel={o.label}
+                onPress={() => onChange(o.value)}
+                style={{
+                  minHeight: 44,
+                  paddingHorizontal: theme.space(1.5),
+                  justifyContent: 'center',
+                  borderBottomWidth: 3,
+                  borderBottomColor: on ? theme.colors.primary : 'transparent',
+                  marginBottom: -1,
+                }}
+              >
+                <Text variant="label" style={{ color: on ? theme.colors.primary : theme.colors.muted }}>{o.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
     </View>
   );
 }

@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { Redirect, usePathname, useRouter } from 'expo-router';
 import { ADMIN_PASSWORD_MIN_LENGTH, ADMIN_SESSION_IDLE_MINUTES } from '@event-pass/schema/constants';
-import { Button, Card, Loading, Notice, Screen, Text, TextField } from '@/components/ui';
+import { Button, Card, Divider, Loading, Notice, Screen, Text, TextField } from '@/components/ui';
+import { Icon, type IconName } from '@/components/Icon';
 import { useTheme } from '@/theme/ThemeProvider';
 import { adminError, useAdmin } from './AdminProvider';
 
@@ -29,8 +30,15 @@ export function AdminFrame({ title, onBack, children }: { title?: string; onBack
   );
 }
 
-/** Below this width the menu takes two lines: account (email, sign out), then the three pages. */
-const NARROW_MENU = 640;
+/** Below this width the menu folds into a "Menu" button (phones, small tablets). */
+const NARROW_MENU = 768;
+
+type Page = { label: string; href: '/admin' | '/admin/new' | '/admin/settings'; icon: 'calendar' | 'plus' | 'settings' };
+const PAGES: Page[] = [
+  { label: 'Events', href: '/admin', icon: 'calendar' },
+  { label: 'New event', href: '/admin/new', icon: 'plus' },
+  { label: 'Settings', href: '/admin/settings', icon: 'settings' },
+];
 
 function AdminMenu() {
   const { theme } = useTheme();
@@ -38,42 +46,75 @@ function AdminMenu() {
   const path = usePathname();
   const { width } = useWindowDimensions();
   const { account, signOut } = useAdmin();
-  const narrow = width < NARROW_MENU;
-  const item = (label: string, href: '/admin' | '/admin/new' | '/admin/settings', icon: 'calendar' | 'plus' | 'settings') => (
-    <Button
-      key={href}
-      label={label}
-      icon={narrow ? undefined : icon}
-      variant={path === href ? 'secondary' : 'ghost'}
-      onPress={() => router.push(href)}
-      style={narrow ? { minHeight: 44, flex: 1, paddingHorizontal: theme.space(1) } : { minHeight: 44 }}
-    />
-  );
-  const pages = [item('Events', '/admin', 'calendar'), item('New event', '/admin/new', 'plus'), item('Settings', '/admin/settings', 'settings')];
+  const [open, setOpen] = useState(false);
   const email = (
     <Text variant="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
       {account?.email}
     </Text>
   );
-  const signOutButton = <Button label="Sign out" icon="logout" variant="ghost" onPress={() => void signOut()} style={{ minHeight: 44 }} />;
 
-  if (narrow) {
+  if (width < NARROW_MENU) {
+    const row = (key: string, label: string, icon: IconName, onPress: () => void, current = false) => (
+      <Pressable
+        key={key}
+        role="menuitem"
+        accessibilityLabel={label}
+        onPress={() => {
+          setOpen(false);
+          onPress();
+        }}
+        style={{
+          minHeight: 48,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: theme.space(1.5),
+          paddingHorizontal: theme.space(1.5),
+          borderRadius: theme.radius.sm,
+          backgroundColor: current ? theme.colors.primarySoft : 'transparent',
+        }}
+      >
+        <Icon name={icon} size={20} color={current ? theme.colors.primary : theme.colors.text} />
+        <Text variant="label" style={{ color: current ? theme.colors.primary : theme.colors.text }}>{label}</Text>
+      </Pressable>
+    );
     return (
-      <View role="navigation" style={{ gap: theme.space(0.5) }}>
+      <View role="navigation" style={{ gap: theme.space(1) }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.space(1) }}>
           {email}
-          {signOutButton}
+          <Button
+            label={open ? 'Close' : 'Menu'}
+            icon={open ? 'x' : 'menu'}
+            variant="secondary"
+            onPress={() => setOpen((o) => !o)}
+            style={{ minHeight: 44 }}
+          />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space(0.5) }}>{pages}</View>
+        {open ? (
+          <Card padded={false} style={{ padding: theme.space(1), gap: theme.space(0.5) }}>
+            {PAGES.map((p) => row(p.href, p.label, p.icon, () => router.push(p.href), path === p.href))}
+            <Divider />
+            {row('signout', 'Sign out', 'logout', () => void signOut())}
+          </Card>
+        ) : null}
       </View>
     );
   }
+
   return (
     <View role="navigation" style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space(0.5) }}>
-      {pages}
+      {PAGES.map((p) => (
+        <Button
+          key={p.href}
+          label={p.label}
+          icon={p.icon}
+          variant={path === p.href ? 'secondary' : 'ghost'}
+          onPress={() => router.push(p.href)}
+          style={{ minHeight: 44 }}
+        />
+      ))}
       <View style={{ flex: 1 }} />
       {email}
-      {signOutButton}
+      <Button label="Sign out" icon="logout" variant="ghost" onPress={() => void signOut()} style={{ minHeight: 44 }} />
     </View>
   );
 }

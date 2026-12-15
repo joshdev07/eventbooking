@@ -92,9 +92,14 @@ export function Screen({
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<HostInstance>(null);
   const scrollY = useRef(0);
+  // Android (edge-to-edge): the screen does not shrink for the keyboard, so a short page has nothing to
+  // scroll. Add room below the content while the keyboard is open, then the field can move above it.
+  const [keyboardRoom, setKeyboardRoom] = useState(0);
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    const sub = Keyboard.addListener('keyboardDidShow', () => {
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardRoom(0));
+    const sub = Keyboard.addListener('keyboardDidShow', (e) => {
+      if (Platform.OS === 'android') setKeyboardRoom(e.endCoordinates.height);
       const input = TextInput.State.currentlyFocusedInput();
       const content = contentRef.current;
       if (!input || !content) return;
@@ -106,9 +111,12 @@ export function Screen({
           },
           () => undefined,
         );
-      }, 60);
+      }, 150);
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      hide.remove();
+    };
   }, []);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={['top', 'left', 'right']}>
@@ -120,7 +128,7 @@ export function Screen({
           scrollY.current = e.nativeEvent.contentOffset.y;
         }}
         scrollEventThrottle={64}
-        contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingHorizontal: theme.space(2), paddingBottom: theme.space(4) }}
+        contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingHorizontal: theme.space(2), paddingBottom: theme.space(4) + keyboardRoom }}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           onRefresh ? (
