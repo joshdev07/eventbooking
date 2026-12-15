@@ -13,6 +13,12 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { clearInviteToken, saveInviteToken } from '@/lib/inviteStorage';
 import { clearTicket, loadTicket, type TicketDto } from '@/lib/ticketCache';
 
+/** Today on this device as YYYY-MM-DD (compared with the booked day). */
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 type State =
   | { kind: 'loading' }
   | { kind: 'invalid' }
@@ -72,9 +78,11 @@ export default function Invite() {
 
   const refresh = useCallback(() => load(true, true), [load]);
 
-  // QR code not released yet: check again regularly and whenever the app returns to the front, so the
-  // ticket appears soon after the admin releases it, without reopening the link.
-  const waitingForQr = state.kind === 'ready' && !!state.invite.registration && !state.invite.event.qr_released;
+  // Booked but not checked in yet: check again regularly and whenever the app returns to the front, so
+  // the ticket appears soon after the admin releases it and the status changes after the door scan,
+  // without reopening the link.
+  const reg0 = state.kind === 'ready' ? state.invite.registration : null;
+  const waitingForQr = !!reg0 && !reg0.checked_in_at && (state.kind === 'ready' && (!state.invite.event.qr_released || reg0.day <= localToday()));
   useEffect(() => {
     if (!waitingForQr) return;
     const id = setInterval(() => {
@@ -122,7 +130,7 @@ export default function Invite() {
   const appHint = <AppHint path={`/i/${token}`} />;
   const noticeEl = notice ? <Notice tone="ok">{notice}</Notice> : null;
 
-  if (reg && !editing) {
+  if (reg && (!editing || reg.checked_in_at)) {
     return (
       <Screen onRefresh={refresh}>
         <EventHero invite={invite} />

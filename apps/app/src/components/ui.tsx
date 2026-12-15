@@ -4,10 +4,13 @@
  * tokens (event palette). Accessibility basics (4.10): scalable text, touch targets >= 44 px,
  * labelled inputs, roles and states on controls, errors announced, status never by colour alone.
  */
-import { useCallback, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,6 +21,8 @@ import {
   type TextInputProps,
   type TextProps,
   type ViewStyle,
+  type HostInstance,
+  type ScrollViewInstance,
 } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop, SvgXml } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -81,10 +86,40 @@ export function Screen({
       setRefreshing(false);
     }
   }, [onRefresh]);
+
+  // Keyboard: the field being typed into must stay visible (e.g. the team PIN below the event list).
+  // When the keyboard opens, scroll that field up into the top part of the screen.
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<HostInstance>(null);
+  const scrollY = useRef(0);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      const input = TextInput.State.currentlyFocusedInput();
+      const content = contentRef.current;
+      if (!input || !content) return;
+      setTimeout(() => {
+        input.measureLayout(
+          content,
+          (_x, y) => {
+            if (y - scrollY.current > 160) scrollRef.current?.scrollTo({ y: Math.max(0, y - 120), animated: true });
+          },
+          () => undefined,
+        );
+      }, 60);
+    });
+    return () => sub.remove();
+  }, []);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={['top', 'left', 'right']}>
       <TopBar title={title} onBack={onBack} showSettings={showSettings} showHome={showHome} maxWidth={maxWidth} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={64}
         contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingHorizontal: theme.space(2), paddingBottom: theme.space(4) }}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -93,9 +128,10 @@ export function Screen({
           ) : undefined
         }
       >
-        <View style={{ width: '100%', maxWidth, gap: theme.space(2) }}>{children}</View>
+        <View ref={contentRef} style={{ width: '100%', maxWidth, gap: theme.space(2) }}>{children}</View>
       </ScrollView>
       {footer ? <BottomBar>{footer}</BottomBar> : <SafeAreaView edges={['bottom']} />}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

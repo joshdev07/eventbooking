@@ -25,6 +25,8 @@ export function Confirmation({ token, invite, onEdit, onCancelled }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reg = invite.registration;
+  // Checked in at the door: the booking is final (the API refuses changes and cancellation too).
+  const checkedIn = !!reg.checked_in_at;
   const day = invite.days.find((d) => d.event_day_id === reg.event_day_id);
   const dayText = day?.label ? `${day.label} · ${formatDay(reg.day, locale)}` : formatDay(reg.day, locale);
 
@@ -53,6 +55,8 @@ export function Confirmation({ token, invite, onEdit, onCancelled }: Props) {
         <Text variant="muted" style={{ textAlign: 'center', fontSize: theme.font.body }}>{t('confirm.subtitle')}</Text>
       </Card>
 
+      {checkedIn ? <Notice tone="ok" icon="check">{t('confirm.checkedIn')}</Notice> : null}
+
       {invite.event.qr_released ? (
         <TicketCard token={token} eventName={invite.event.name} refreshKey={`${reg.id}:${reg.party_size}`} />
       ) : (
@@ -65,11 +69,11 @@ export function Confirmation({ token, invite, onEdit, onCancelled }: Props) {
         <Divider />
         <Row icon="users" label={t('confirm.party')} value={String(reg.party_size)} />
         <Divider />
-        <Row icon="check" label={t('confirm.status')} value={t('confirm.statusRegistered')} />
+        <Row icon="check" label={t('confirm.status')} value={checkedIn ? t('confirm.statusCheckedIn') : t('confirm.statusRegistered')} />
       </Card>
 
       {error ? <ErrorText>{error}</ErrorText> : null}
-      {asking ? (
+      {checkedIn ? null : asking ? (
         <Card>
           <Text role="alert">{t('confirm.cancelAsk')}</Text>
           <Button label={t('confirm.cancelYes')} variant="danger" onPress={cancel} busy={busy} />

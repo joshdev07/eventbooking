@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Platform, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, View, type ViewStyle } from 'react-native';
 import { apiFetch } from '@/api/client';
 import { getPref, setPref } from '@/lib/prefs';
 
@@ -136,9 +136,14 @@ interface AppLook {
 }
 
 const LOOK_PREF = 'app_look';
+/** First start without a saved look: wait this long for the API before showing the built-in look. */
+const FIRST_LOOK_WAIT_MS = 12_000;
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeTokens>(() => buildTheme());
+  // Nothing is drawn until the look is known (saved on this device, or loaded), so a first start never
+  // shows the built-in placeholder look and then switches (the API may need a while to wake up).
+  const [ready, setReady] = useState(false);
 
   // One look for the whole app, guest, door team and admin screens alike (decision D16), whatever
   // event a screen shows: last known look from the device first (no flash of placeholder colours),
@@ -148,10 +153,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const apply = (look: AppLook | null | undefined) => {
       if (active && look) setTheme(buildTheme(look.colors, look.logo_url));
     };
+    const show = () => {
+      if (active) setReady(true);
+    };
+    const fallback = setTimeout(show, FIRST_LOOK_WAIT_MS);
     void (async () => {
       try {
         const cached = await getPref(LOOK_PREF);
-        if (cached) apply(JSON.parse(cached) as AppLook);
+        if (cached) {
+          apply(JSON.parse(cached) as AppLook);
+          show();
+        }
       } catch {
         // ignore a broken cache entry
       }
@@ -159,17 +171,28 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         const r = await apiFetch<{ theme: AppLook }>('/v1/public/theme');
         const look: AppLook = { colors: r.theme.colors, logo_url: r.theme.logo_url };
         apply(look);
+        show();
         await setPref(LOOK_PREF, JSON.stringify(look));
       } catch {
         // offline or API down: keep the cached or placeholder look
+        show();
       }
     })();
     return () => {
       active = false;
+      clearTimeout(fallback);
     };
   }, []);
   const value = useMemo<ThemeCtx>(() => ({ theme }), [theme]);
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  return (
+    <ThemeContext.Provider value={value}>
+      {ready ? children : (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }}>
+          <ActivityIndicator color="#6B7280" />
+        </View>
+      )}
+    </ThemeContext.Provider>
+  );
 }
 
 export function useTheme(): ThemeCtx {

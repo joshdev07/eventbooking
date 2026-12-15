@@ -5,6 +5,8 @@
  * key, as in a fresh Expo project. The key's SHA-256 goes into ANDROID_SHA256_FINGERPRINTS on the
  * API so Android App Links open in the app. EAS builds ignore this (EAS signs with its own key).
  */
+// Expo config plugins are loaded as CommonJS.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { withAppBuildGradle } = require('expo/config-plugins');
 
 const MARK = '// event-pass: release signing';

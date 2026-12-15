@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import { Redirect, usePathname, useRouter } from 'expo-router';
 import { ADMIN_PASSWORD_MIN_LENGTH, ADMIN_SESSION_IDLE_MINUTES } from '@event-pass/schema/constants';
 import { Button, Card, Loading, Notice, Screen, Text, TextField } from '@/components/ui';
@@ -29,29 +29,51 @@ export function AdminFrame({ title, onBack, children }: { title?: string; onBack
   );
 }
 
+/** Below this width the menu takes two lines: account (email, sign out), then the three pages. */
+const NARROW_MENU = 640;
+
 function AdminMenu() {
   const { theme } = useTheme();
   const router = useRouter();
   const path = usePathname();
+  const { width } = useWindowDimensions();
   const { account, signOut } = useAdmin();
+  const narrow = width < NARROW_MENU;
   const item = (label: string, href: '/admin' | '/admin/new' | '/admin/settings', icon: 'calendar' | 'plus' | 'settings') => (
     <Button
       key={href}
       label={label}
-      icon={icon}
+      icon={narrow ? undefined : icon}
       variant={path === href ? 'secondary' : 'ghost'}
       onPress={() => router.push(href)}
-      style={{ minHeight: 44 }}
+      style={narrow ? { minHeight: 44, flex: 1, paddingHorizontal: theme.space(1) } : { minHeight: 44 }}
     />
   );
+  const pages = [item('Events', '/admin', 'calendar'), item('New event', '/admin/new', 'plus'), item('Settings', '/admin/settings', 'settings')];
+  const email = (
+    <Text variant="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+      {account?.email}
+    </Text>
+  );
+  const signOutButton = <Button label="Sign out" icon="logout" variant="ghost" onPress={() => void signOut()} style={{ minHeight: 44 }} />;
+
+  if (narrow) {
+    return (
+      <View role="navigation" style={{ gap: theme.space(0.5) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.space(1) }}>
+          {email}
+          {signOutButton}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space(0.5) }}>{pages}</View>
+      </View>
+    );
+  }
   return (
-    <View role="navigation" style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: theme.space(0.5) }}>
-      {item('Events', '/admin', 'calendar')}
-      {item('New event', '/admin/new', 'plus')}
-      {item('Settings', '/admin/settings', 'settings')}
+    <View role="navigation" style={{ flexDirection: 'row', alignItems: 'center', gap: theme.space(0.5) }}>
+      {pages}
       <View style={{ flex: 1 }} />
-      <Text variant="muted">{account?.email}</Text>
-      <Button label="Sign out" icon="logout" variant="ghost" onPress={() => void signOut()} style={{ minHeight: 44 }} />
+      {email}
+      {signOutButton}
     </View>
   );
 }
