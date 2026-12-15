@@ -42,6 +42,8 @@ export interface ActiveRegistration {
   status: 'confirmed';
   ticket_token: string;
   created_at: Date;
+  /** Time of the active (not undone) check-in, null before the door scan. */
+  checked_in_at: Date | null;
 }
 
 const invalidInvite = () => new ApiError(404, 'invalid_invite', 'This invitation link is not valid.');
@@ -61,7 +63,8 @@ export async function findGuestByToken(db: Queryable, token: string, lock = fals
 
 export async function activeRegistration(db: Queryable, guestId: string): Promise<ActiveRegistration | null> {
   const { rows } = await db.query<ActiveRegistration>(
-    `SELECT r.id, r.event_day_id, to_char(d.day, 'YYYY-MM-DD') AS day, r.party_size, r.status, r.ticket_token, r.created_at
+    `SELECT r.id, r.event_day_id, to_char(d.day, 'YYYY-MM-DD') AS day, r.party_size, r.status, r.ticket_token, r.created_at,
+            (SELECT c.scanned_at FROM checkins c WHERE c.registration_id = r.id AND c.undone_at IS NULL) AS checked_in_at
      FROM registrations r JOIN event_days d ON d.id = r.event_day_id
      WHERE r.guest_id = $1 AND r.status = 'confirmed'
      ORDER BY r.created_at DESC LIMIT 1`,
@@ -107,6 +110,7 @@ export function registrationView(r: ActiveRegistration) {
     party_size: r.party_size,
     status: r.status,
     created_at: r.created_at.toISOString(),
+    checked_in_at: r.checked_in_at ? r.checked_in_at.toISOString() : null,
   };
 }
 
@@ -195,7 +199,7 @@ export async function putRegistration(db: Db, token: string, body: unknown): Pro
       // Same day: change party size / renew consent; ticket stays the same.
       const { rows: [updated] } = await client.query<ActiveRegistration>(
         `UPDATE registrations SET party_size = $2, consent_at = now(), privacy_version = $3 WHERE id = $1
-         RETURNING id, event_day_id, $4::text AS day, party_size, status, ticket_token, created_at`,
+         RETURNING id, event_day_id, $4::text AS day, party_size, status, ticket_token, created_at, NULL::timestamptz AS checked_in_at`,
         [existing.id, input.party_size, privacyVersion, day.day],
       );
       if (existing.party_size !== input.party_size) {
@@ -213,7 +217,7 @@ export async function putRegistration(db: Db, token: string, body: unknown): Pro
       const { rows: [created] } = await client.query<ActiveRegistration>(
         `INSERT INTO registrations (id, guest_id, event_day_id, party_size, status, ticket_token, consent_at, privacy_version)
          VALUES ($1,$2,$3,$4,'confirmed',$5,now(),$6)
-         RETURNING id, event_day_id, $7::text AS day, party_size, status, ticket_token, created_at`,
+         RETURNING id, event_day_id, $7::text AS day, party_size, status, ticket_token, created_at, NULL::timestamptz AS checked_in_at`,
         [id, guest.id, day.id, input.party_size, newToken(), privacyVersion, day.day],
       );
       await writeOutbox(client, event.id, 'registration.confirmed', id, outboxPayload(created!));

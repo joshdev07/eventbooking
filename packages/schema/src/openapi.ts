@@ -1029,6 +1029,11 @@ export interface components {
             status: "confirmed" | "cancelled";
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description Time of the door check-in; null until then. A checked-in registration can no longer be changed or cancelled (409).
+             */
+            checked_in_at: string | null;
         };
         Ticket: {
             /** @description https://<APP_DOMAIN>/t/{ticket_token} */

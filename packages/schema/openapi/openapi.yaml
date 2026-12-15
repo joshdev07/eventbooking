@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Event Pass API
-  version: 1.0.0-draft.11
+  version: 1.0.0-draft.12
   summary: Guest registration, QR tickets, door check-in and adapter API.
   description: |
     Source of truth for the REST API v1 (briefing 4.6). Status: **M0 draft**. Only
@@ -1500,7 +1500,7 @@ components:
 
     Registration:
       type: object
-      required: [id, event_day_id, day, party_size, status, created_at]
+      required: [id, event_day_id, day, party_size, status, created_at, checked_in_at]
       properties:
         id: { type: string, format: uuid }
         event_day_id: { type: string, format: uuid }
@@ -1508,6 +1508,10 @@ components:
         party_size: { type: integer }
         status: { type: string, enum: [confirmed, cancelled] }
         created_at: { type: string, format: date-time }
+        checked_in_at:
+          type: [string, 'null']
+          format: date-time
+          description: Time of the door check-in; null until then. A checked-in registration can no longer be changed or cancelled (409).
 
     Ticket:
       type: object

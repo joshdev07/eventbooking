@@ -109,6 +109,16 @@ describe.skipIf(!TEST_DB)('M2 QR ticket and team area', () => {
     expect(b.message).toMatch(/^Already admitted at \d{2}:\d{2}$/);
   });
 
+  it('after the door scan the invitation shows the check-in; change and cancel are refused', async () => {
+    const tok = guests.anna!.invite_token;
+    const invite = (await ctx.app.inject({ method: 'GET', url: `/v1/public/invites/${tok}` })).json();
+    expect(new Date(invite.registration.checked_in_at).getTime()).toBeGreaterThan(Date.now() - 60_000);
+    expect((await register('anna', ev.day1, 1)).statusCode).toBe(409);
+    expect((await ctx.app.inject({ method: 'DELETE', url: `/v1/public/invites/${tok}/registration` })).statusCode).toBe(409);
+    const notYet = (await ctx.app.inject({ method: 'GET', url: `/v1/public/invites/${guests.ben!.invite_token}` })).json();
+    expect(notYet.registration.checked_in_at).toBeNull();
+  });
+
   it('T-22 ticket for the other day -> red wrong_day naming the right day', async () => {
     const b = (await scan(qr.clara!)).json();
     expect(b).toMatchObject({ result: 'wrong_day', color: 'red', valid_day: '2027-02-25' });
