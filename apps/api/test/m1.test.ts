@@ -110,6 +110,22 @@ describe.skipIf(!TEST_DB)('M1 guest flow and admin API', () => {
     }
   });
 
+  it('code of another event resolves without event and with an outdated app slug', async () => {
+    const other = await createEvent(ctx);
+    await importJson(ctx, other.eventId, [{ email: 'olga@example.com', first_name: 'Olga', last_name: 'Other' }]);
+    const [olga] = await tokensOf(ctx.db, other.eventId);
+    const resolve = (payload: object) => ctx.app.inject({ method: 'POST', url: '/v1/public/code/resolve', remoteAddress: '10.7.7.7', payload });
+    // App builds send one fixed slug: a guest of a newer event must still get in.
+    for (const payload of [{ code: olga!.invite_code }, { event_slug: ev.slug, code: olga!.invite_code }]) {
+      const res = await resolve(payload);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ invite_token: olga!.invite_token });
+    }
+    // New codes are unique across events.
+    const all = await ctx.db.query('SELECT invite_code FROM guests WHERE deleted_at IS NULL');
+    expect(new Set(all.rows.map((r) => r.invite_code)).size).toBe(all.rows.length);
+  });
+
   it('T-06 11 wrong codes per minute from one IP -> 429 with Retry-After', async () => {
     const statuses: number[] = [];
     let last;

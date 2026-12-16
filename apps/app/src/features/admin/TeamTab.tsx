@@ -3,12 +3,13 @@ import { View } from 'react-native';
 import { Badge, Button, Notice, Text, TextField } from '@/components/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { adminError, useAdmin } from './AdminProvider';
-import { ConfirmButton, copyText, formatDateTime, randomPin, Section } from './parts';
+import { ConfirmButton, copyText, formatDateTime, randomPin, Section, useToast } from './parts';
 import type { AdminEventSummary } from './types';
 
 /** Door team PIN: create or change it. Changing it signs out every door device using it. */
 export function TeamTab({ summary, reload }: { summary: AdminEventSummary; reload: () => Promise<void> }) {
   const { theme } = useTheme();
+  const { toast, show } = useToast();
   const { adminFetch, can } = useAdmin();
   const ev = summary.event;
   const existing = summary.staff_access;
@@ -34,6 +35,7 @@ export function TeamTab({ summary, reload }: { summary: AdminEventSummary; reloa
 
   return (
     <View style={{ gap: theme.space(2) }}>
+      {toast}
       <Section title="Door access" sub="The door team signs in to the team area with this PIN (6 to 8 digits).">
         {existing.length === 0 ? <Notice tone="warning">No PIN yet: the door team cannot sign in.</Notice> : null}
         {existing.map((a) => (
@@ -52,7 +54,7 @@ export function TeamTab({ summary, reload }: { summary: AdminEventSummary; reloa
         <Section title="PIN saved" sub="Shown only now. Store it in the password manager and give it to the door team in person.">
           <Text variant="title" style={{ letterSpacing: 4 }}>{saved.pin}</Text>
           <View style={{ flexDirection: 'row', gap: theme.space(1), flexWrap: 'wrap' }}>
-            <Button label="Copy PIN" variant="secondary" icon="key" onPress={() => void copyText(saved.pin)} />
+            <Button label="Copy PIN" variant="secondary" icon="key" onPress={() => void copyText(saved.pin).then((ok) => show(ok ? 'PIN copied' : 'Could not copy the PIN', ok ? 'ok' : 'danger'))} />
             <Button label="Done, hide it" variant="ghost" onPress={() => setSaved(null)} />
           </View>
         </Section>

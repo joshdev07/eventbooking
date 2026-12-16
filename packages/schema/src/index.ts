@@ -132,7 +132,8 @@ export const RegistrationPut = z.object({
 export type RegistrationPut = z.infer<typeof RegistrationPut>;
 
 export const CodeResolveRequest = z.object({
-  event_slug: z.string(),
+  /** Optional: the code alone is enough. Sent by older app builds; preferred if a code exists in several events. */
+  event_slug: z.string().optional(),
   code: z.string().max(20),
 });
 

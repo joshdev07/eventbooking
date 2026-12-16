@@ -24,6 +24,7 @@ npm run db:migrate
 | Command | What |
 |---|---|
 | `npm run dev:api` | API on http://localhost:3000 with reload |
+| `npm run dev:api:staging-db` | Same API, but on the staging Supabase (`.env.staging` overrides `.env`); no Docker needed. Data you create is real staging data. Tests (`npm test`) always use `TEST_DATABASE_URL` (Docker), never staging. |
 | `npm run dev:web` | App in the browser on http://localhost:8081 |
 | `npm run dev:app` | Expo dev server (iOS simulator / Android emulator / device) |
 | `npm run cli -- help` | Operations CLI (event, days, theme, PIN, API keys, QR release) |

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { DateField, TimeField } from '@/components/Pickers';
 import { Button, Checkbox, Notice, Stepper, Text, TextField } from '@/components/ui';
 import { AdminFrame } from '@/features/admin/AdminFrame';
 import { adminError, useAdmin } from '@/features/admin/AdminProvider';
@@ -65,9 +66,9 @@ export default function NewEvent() {
   const slugOk = /^[a-z0-9][a-z0-9-]{1,62}$/.test(effSlug);
   const urlOk = !privacyUrl.trim() || /^https:\/\/\S+$/.test(privacyUrl.trim());
   const dayErrors = days.map((d) => {
-    if (!validDate(d.day)) return 'Enter the date as YYYY-MM-DD.';
+    if (!validDate(d.day)) return 'Choose a date.';
     if (!/^\d{1,5}$/.test(d.capacity)) return 'Enter the number of places.';
-    if ((d.doors_open && !TIME.test(d.doors_open)) || (d.doors_close && !TIME.test(d.doors_close))) return 'Times as HH:MM, e.g. 09:00.';
+    if ((d.doors_open && !TIME.test(d.doors_open)) || (d.doors_close && !TIME.test(d.doors_close))) return 'Choose the door times again.';
     if (days.filter((x) => x.day === d.day).length > 1) return 'This date is listed twice.';
     return null;
   });
@@ -147,7 +148,7 @@ export default function NewEvent() {
             <Text variant="label">{validDate(d.day) ? formatDay(d.day, 'en') : `Day ${i + 1}`}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space(1.5) }}>
               <View style={{ flex: 1, minWidth: 160 }}>
-                <TextField label="Date" value={d.day} onChangeText={(v) => setDay(d.key, { day: v.trim() })} placeholder="2027-02-24" />
+                <DateField label="Date" value={d.day} onChange={(v) => setDay(d.key, { day: v })} />
               </View>
               <View style={{ flex: 1, minWidth: 120 }}>
                 <TextField label="Places" value={d.capacity} onChangeText={(v) => setDay(d.key, { capacity: v.replace(/\D/g, '') })} keyboardType="number-pad" />
@@ -156,10 +157,10 @@ export default function NewEvent() {
                 <TextField label="Label (optional)" value={d.label} onChangeText={(v) => setDay(d.key, { label: v })} />
               </View>
               <View style={{ flex: 1, minWidth: 110 }}>
-                <TextField label="Doors open" value={d.doors_open} onChangeText={(v) => setDay(d.key, { doors_open: v.trim() })} placeholder="09:00" />
+                <TimeField label="Doors open" value={d.doors_open} onChange={(v) => setDay(d.key, { doors_open: v })} placeholder="Optional" />
               </View>
               <View style={{ flex: 1, minWidth: 110 }}>
-                <TextField label="Doors close" value={d.doors_close} onChangeText={(v) => setDay(d.key, { doors_close: v.trim() })} placeholder="17:00" />
+                <TimeField label="Doors close" value={d.doors_close} onChange={(v) => setDay(d.key, { doors_close: v })} placeholder="Optional" />
               </View>
             </View>
             {tried && dayErrors[i] ? <Notice tone="danger">{dayErrors[i]!}</Notice> : null}

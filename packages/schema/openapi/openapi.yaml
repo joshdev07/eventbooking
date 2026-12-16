@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Event Pass API
-  version: 1.0.0-draft.12
+  version: 1.0.0-draft.13
   summary: Guest registration, QR tickets, door check-in and adapter API.
   description: |
     Source of truth for the REST API v1 (briefing 4.6). Status: **M0 draft**. Only
@@ -123,9 +123,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [event_slug, code]
+              required: [code]
               properties:
-                event_slug: { type: string, examples: [open-house-2027] }
+                event_slug: { type: string, examples: [open-house-2027], description: 'Optional. The code alone finds the guest; a slug is preferred when the same code exists in several events.' }
                 code: { type: string, examples: [ABCD-EFGH] }
       responses:
         '200':

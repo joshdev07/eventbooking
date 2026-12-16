@@ -1,8 +1,9 @@
 /** Small building blocks for the admin portal (desktop web). */
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Button, Card, Text } from '@/components/ui';
-import type { IconName } from '@/components/Icon';
+import { Icon, type IconName } from '@/components/Icon';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /** Tab strip; plain buttons with aria-selected so it reads as tabs. */
@@ -196,13 +197,95 @@ export function randomPin(): string {
   return String(n[0]! % 100_000_000).padStart(8, '0');
 }
 
-export async function copyText(text: string): Promise<boolean> {
+/**
+ * Copies text to the clipboard. Accepts the text or a promise of it: browsers only allow writing to
+ * the clipboard during the click, so text still loading from the server is handed over as a promise
+ * (ClipboardItem) instead of awaiting it first. Falls back to the older copy command.
+ */
+export async function copyText(text: string | Promise<string>): Promise<boolean> {
+  const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+  if (typeof text !== 'string' && clip?.write && typeof ClipboardItem !== 'undefined') {
+    try {
+      await clip.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      return true;
+    } catch {
+      // fall through: some browsers do not take a promise here
+    }
+  }
+  const value = await text;
   try {
-    await navigator.clipboard.writeText(text);
+    if (!clip) throw new Error('no clipboard');
+    await clip.writeText(value);
     return true;
   } catch {
-    return false;
+    return legacyCopy(value);
   }
+}
+
+function legacyCopy(value: string): boolean {
+  if (typeof document === 'undefined') return false;
+  const area = document.createElement('textarea');
+  area.value = value;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok: boolean;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
+/** Short message at the bottom of the window ("Link copied"), gone after a few seconds. */
+export function Toast({ message, tone = 'ok' }: { message: string | null; tone?: 'ok' | 'danger' }) {
+  const { theme } = useTheme();
+  if (!message) return null;
+  const box = (
+    <View
+      pointerEvents="none"
+      style={{ position: 'fixed' as 'absolute', left: 0, right: 0, bottom: theme.space(3), alignItems: 'center', zIndex: 1000, paddingHorizontal: theme.space(2) }}
+    >
+      <View
+        role="status"
+        aria-live="polite"
+        style={[{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: theme.space(1),
+          maxWidth: 480,
+          paddingVertical: theme.space(1.25),
+          paddingHorizontal: theme.space(2),
+          borderRadius: theme.radius.md,
+          backgroundColor: tone === 'ok' ? '#111827' : theme.colors.danger,
+        }, theme.shadow]}
+      >
+        <Icon name={tone === 'ok' ? 'check' : 'x'} size={18} color="#FFFFFF" />
+        <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>{message}</Text>
+      </View>
+    </View>
+  );
+  // Attached to the page itself, so it sits at the bottom of the window, not inside the scrolled list.
+  return typeof document !== 'undefined' ? createPortal(box, document.body) : box;
+}
+
+/** Toast state: show(message) replaces the current one and hides it after `ms`. */
+export function useToast(ms = 2600) {
+  const [toast, setToast] = useState<{ message: string; tone: 'ok' | 'danger' } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = useCallback((message: string, tone: 'ok' | 'danger' = 'ok') => {
+    if (timer.current) clearTimeout(timer.current);
+    setToast({ message, tone });
+    timer.current = setTimeout(() => setToast(null), ms);
+  }, [ms]);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  return { toast: <Toast message={toast?.message ?? null} tone={toast?.tone} />, show };
 }
 
 /** "24.02.2027, 09:30" in the event's timezone. */

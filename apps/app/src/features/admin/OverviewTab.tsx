@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { DateField } from '@/components/Pickers';
 import { Badge, Button, Checkbox, Notice, StatTile, Stepper, TextField } from '@/components/ui';
 import { formatDay } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -251,8 +252,8 @@ function AddDay({ eventId, existing, reload }: { eventId: string; existing: stri
     <Section title="Add a day">
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.space(1.5) }}>
         <View style={{ flex: 1, minWidth: 160 }}>
-          <TextField label="Date" value={day} onChangeText={(v) => setDay(v.trim())} placeholder="2027-02-26"
-            error={day && !dateOk ? 'Enter the date as YYYY-MM-DD.' : duplicate ? 'This day already exists.' : null} />
+          <DateField label="Date" value={day} onChange={setDay}
+            error={day && !dateOk ? 'Choose a date.' : duplicate ? 'This day already exists.' : null} />
         </View>
         <View style={{ flex: 1, minWidth: 120 }}>
           <TextField label="Places" value={capacity} onChangeText={(v) => setCapacity(v.replace(/\D/g, ''))} keyboardType="number-pad"

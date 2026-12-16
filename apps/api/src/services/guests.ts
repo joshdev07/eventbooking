@@ -110,7 +110,8 @@ async function runImport(
     if (g.external_id) byExternal.set(g.external_id, g);
   }
   const codes = new Set(
-    (await c.query<{ invite_code: string }>('SELECT invite_code FROM guests WHERE event_id = $1', [eventId])).rows.map((r) => r.invite_code),
+    // Across all events, so a code entered in the app (without event) finds exactly one guest.
+    (await c.query<{ invite_code: string }>('SELECT invite_code FROM guests')).rows.map((r) => r.invite_code),
   );
 
   const report: ImportReport = {

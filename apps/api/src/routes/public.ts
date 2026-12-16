@@ -84,15 +84,20 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
     const code = normalizeInviteCode(body.code);
     const notValid = new ApiError(404, 'invalid_code', 'This code is not valid.');
     if (!code) throw notValid;
-    const { rows } = await app.db.query<{ invite_token: string; id: string }>(
-      `SELECT g.id, g.invite_token FROM guests g JOIN events e ON e.id = g.event_id
-       WHERE e.slug = $1 AND g.invite_code = $2 AND g.deleted_at IS NULL`,
-      [body.event_slug, code],
+    // The code alone finds the guest, whatever event it belongs to: the app no longer has to know the
+    // event (a build used to send one fixed slug, so codes of newer events were "not valid"). A slug,
+    // if sent, wins when the same code exists in several events (codes are unique per event; new codes
+    // are unique across events too); otherwise an ambiguous code is refused rather than guessed.
+    const { rows } = await app.db.query<{ invite_token: string; id: string; slug: string }>(
+      `SELECT g.id, g.invite_token, e.slug FROM guests g JOIN events e ON e.id = g.event_id
+       WHERE g.invite_code = $1 AND g.deleted_at IS NULL`,
+      [code],
     );
-    if (!rows[0]) throw notValid;
-    await writeAudit(app.db, { actorType: 'guest', actorId: rows[0].id, action: 'invite.code_resolved', objectType: 'guest', objectId: rows[0].id });
+    const hit = rows.find((r) => body.event_slug && r.slug === body.event_slug) ?? (rows.length === 1 ? rows[0] : undefined);
+    if (!hit) throw notValid;
+    await writeAudit(app.db, { actorType: 'guest', actorId: hit.id, action: 'invite.code_resolved', objectType: 'guest', objectId: hit.id });
     reply.header('Cache-Control', 'no-store');
-    return { invite_token: rows[0].invite_token };
+    return { invite_token: hit.invite_token };
   });
 
   app.put<{ Params: TokenParams }>('/v1/public/invites/:invite_token/registration', async (req, reply) => {

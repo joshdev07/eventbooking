@@ -1384,8 +1384,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @example open-house-2027 */
-                    event_slug: string;
+                    /**
+                     * @description Optional. The code alone finds the guest; a slug is preferred when the same code exists in several events.
+                     * @example open-house-2027
+                     */
+                    event_slug?: string;
                     /** @example ABCD-EFGH */
                     code: string;
                 };
