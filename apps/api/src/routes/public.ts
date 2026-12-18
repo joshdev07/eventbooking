@@ -7,6 +7,7 @@ import { CodeResolveRequest } from '@event-pass/schema';
 import { normalizeInviteCode } from '@event-pass/schema/constants';
 import { ApiError } from '../lib/errors.js';
 import { writeAudit } from '../lib/audit.js';
+import { senderLimits } from '../lib/rateLimit.js';
 import { getAppLook } from '../services/appLook.js';
 import { getEventById, getEventBySlug } from '../services/events.js';
 import {
@@ -76,8 +77,9 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/v1/public/code/resolve', async (req, reply) => {
     // Count every attempt (valid or not) so guessing is limited per IP and globally (6.4, T-06).
+    // Global last: attempts refused by the sender's own limit must not block other guests.
     app.rateLimiter.enforce([
-      { key: `code:ip:${req.ip}`, limit: limits.codeResolvePerIpPerMinute, windowMs: MINUTE },
+      ...senderLimits(req, 'code:ip', limits.codeResolvePerIpPerMinute, MINUTE),
       { key: 'code:global', limit: limits.codeResolveGlobalPerMinute, windowMs: MINUTE },
     ]);
     const body = CodeResolveRequest.parse(req.body);

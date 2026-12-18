@@ -14,6 +14,8 @@ cd apps/app/dist
 cp 'i/[token].html' i/_token.html
 cp 't/[token].html' t/_token.html
 cp 'admin/[eventId].html' admin/_event.html
+# Vercel shows its own error page for unknown addresses unless there is a 404.html.
+cp '+not-found.html' 404.html
 
 # Android checks /.well-known/assetlinks.json once, at app install, with a short timeout. The Render
 # free plan sleeps when idle and needs up to a minute to wake, so verification can fail and links then

@@ -9,6 +9,7 @@ import { StaffLoginRequest } from '@event-pass/schema';
 import { assertUuid } from '../lib/auth.js';
 import { csvSeparator, toCsv } from '../lib/csv.js';
 import { errors } from '../lib/errors.js';
+import { senderLimits } from '../lib/rateLimit.js';
 import { isoInZone } from '../lib/time.js';
 import { getEventById } from '../services/events.js';
 import {
@@ -48,13 +49,13 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
 
   // Event picker before the PIN screen (no auth; names and dates only).
   app.get('/v1/staff/events', async (req) => {
-    app.rateLimiter.enforce([{ key: `staff-events:${req.ip}`, limit: 30, windowMs: MINUTE }]);
+    app.rateLimiter.enforce(senderLimits(req, 'staff-events', 30, MINUTE));
     return listStaffEvents(app.db);
   });
 
   app.post('/v1/staff/login', async (req) => {
     // IP limit on top of the per-access lockout (4.5).
-    app.rateLimiter.enforce([{ key: `staff-login:${req.ip}`, limit: 20, windowMs: MINUTE }]);
+    app.rateLimiter.enforce(senderLimits(req, 'staff-login', 20, MINUTE));
     const body = StaffLoginRequest.parse(req.body);
     return staffLogin(app.db, body);
   });

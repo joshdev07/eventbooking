@@ -31,6 +31,8 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .transform((v) => v === 'true' || v === '1'),
+  /** Header the hosting proxy always sets itself with the connecting address (Render: cf-connecting-ip). */
+  CLIENT_IP_HEADER: z.string().optional().transform((v) => v?.trim().toLowerCase() || null),
 });
 
 export interface Config {
@@ -43,6 +45,7 @@ export interface Config {
   corsOrigins: string[];
   version: string;
   trustProxy: boolean;
+  clientIpHeader: string | null;
   bootstrapAdmin: { email?: string; password?: string };
   rateLimits: {
     codeResolvePerIpPerMinute: number;
@@ -74,6 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     corsOrigins: csv(e.CORS_ORIGINS),
     version: e.APP_VERSION ?? process.env.npm_package_version ?? '0.0.0-dev',
     trustProxy: e.TRUST_PROXY,
+    clientIpHeader: e.CLIENT_IP_HEADER,
     bootstrapAdmin: { email: e.ADMIN_EMAIL, password: e.ADMIN_INITIAL_PASSWORD },
     rateLimits: {
       codeResolvePerIpPerMinute: e.RATE_CODE_PER_IP_PER_MIN,

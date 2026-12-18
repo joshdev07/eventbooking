@@ -20,6 +20,9 @@ services:
         value: info
       - key: TRUST_PROXY
         value: "true"
+      # Render sits behind Cloudflare, which always sets this header itself (a caller cannot fake it).
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
       - key: APP_ORIGIN
         value: https://event-pass-staging.vercel.app
       - key: CORS_ORIGINS

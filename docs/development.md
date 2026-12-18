@@ -107,6 +107,7 @@ API (`.env` at repo root, see `.env.example`):
 | `CORS_ORIGINS` | Comma-separated browser origins allowed to call the API |
 | `APP_VERSION` | Shown in `/v1/health` |
 | `TRUST_PROXY` | `true` behind Caddy |
+| `CLIENT_IP_HEADER` | Only where the host passes on made-up `X-Forwarded-For` values: a header it always sets itself (Render: `cf-connecting-ip`). Leave empty behind Caddy |
 | `IOS_TEAM_ID`, `IOS_BUNDLE_ID` | AASA file (OPEN-2) |
 | `ANDROID_PACKAGE`, `ANDROID_SHA256_FINGERPRINTS` | assetlinks.json (OPEN-2, comma-separated fingerprints) |
 

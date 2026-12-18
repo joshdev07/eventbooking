@@ -12,6 +12,7 @@ import {
   endAdminSession,
   listAdminSessions,
 } from '../services/adminAuth.js';
+import { senderLimits } from '../lib/rateLimit.js';
 import { ADMIN_SESSION_IDLE_MINUTES } from '@event-pass/schema/constants';
 
 const MINUTE = 60_000;
@@ -21,7 +22,7 @@ export async function adminAuthRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/v1/admin/auth/login', async (req) => {
     // Per-IP limit on top of the per-account lockout.
-    app.rateLimiter.enforce([{ key: `admin-login:${req.ip}`, limit: 10, windowMs: MINUTE }]);
+    app.rateLimiter.enforce(senderLimits(req, 'admin-login', 10, MINUTE));
     const body = z.object({ email: z.string().max(320), password: z.string().max(200) }).parse(req.body);
     return adminLogin(app.db, { ...body, userAgent: req.headers['user-agent'] ?? null });
   });
