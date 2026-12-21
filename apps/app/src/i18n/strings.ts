@@ -63,6 +63,7 @@ const de = {
   'form.emailHint': 'Die E-Mail-Adresse kann nicht geändert werden.',
   'form.day': 'Tag',
   'form.dayFree': '{free} Plätze frei',
+  'form.dayFreeOne': '1 Platz frei',
   'form.dayFull': 'ausgebucht',
   'form.companions': 'Begleitpersonen',
   'form.companionsHint': 'Maximal {max}',
@@ -74,6 +75,8 @@ const de = {
   'form.errorDay': 'Bitte wählen Sie einen Tag.',
   'form.errorConsent': 'Bitte bestätigen Sie die Datenschutzhinweise.',
   'form.errorDayFull': 'Dieser Tag ist leider ausgebucht. Bitte wählen Sie einen anderen Tag.',
+  'form.errorRoom': 'An diesem Tag ist nur noch Platz für {free} Personen. Bitte wählen Sie weniger Begleitpersonen oder einen anderen Tag.',
+  'form.errorRoomOne': 'An diesem Tag ist nur noch Platz für 1 Person. Bitte melden Sie sich ohne Begleitperson an oder wählen Sie einen anderen Tag.',
   'form.errorClosed': 'Die Anmeldung ist geschlossen.',
   'form.errorGeneric': 'Das hat nicht geklappt. Bitte versuchen Sie es erneut.',
 
@@ -242,6 +245,7 @@ const en: Record<StringKey, string> = {
   'form.emailHint': 'The email address cannot be changed.',
   'form.day': 'Day',
   'form.dayFree': '{free} places left',
+  'form.dayFreeOne': '1 place left',
   'form.dayFull': 'fully booked',
   'form.companions': 'Companions',
   'form.companionsHint': 'Up to {max}',
@@ -253,6 +257,8 @@ const en: Record<StringKey, string> = {
   'form.errorDay': 'Please choose a day.',
   'form.errorConsent': 'Please accept the privacy notice.',
   'form.errorDayFull': 'This day is fully booked. Please choose another day.',
+  'form.errorRoom': 'There is only room for {free} people on this day. Please bring fewer companions or choose another day.',
+  'form.errorRoomOne': 'There is only room for 1 person on this day. Please register without a companion or choose another day.',
   'form.errorClosed': 'Registration is closed.',
   'form.errorGeneric': 'That did not work. Please try again.',
 

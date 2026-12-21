@@ -155,7 +155,7 @@ export function GuestsTab({ summary }: { summary: AdminEventSummary }) {
       {!rows && !error ? <Loading label="Loading guests…" /> : null}
       {rows && rows.length === 0 ? <EmptyState icon="search" title="No guests found" /> : null}
       {rows && rows.length > 0 ? (
-        <Section title={`${rows.length}${next ? '+' : ''} guests`}>
+        <Section title={`${rows.length}${next ? '+' : ''} ${rows.length === 1 && !next ? 'guest' : 'guests'}`}>
           {wide ? (
             <View role="table">
               <TableRow header widths={widths} cells={['Name / company', 'Email', 'Day', 'Places', 'Status', '']} />

@@ -17,7 +17,7 @@ import {
 } from '@/components/ui';
 import { PROFILE_FIELDS, type ProfileFieldKey } from '@/config/profileFields';
 import { useI18n } from '@/i18n/I18nProvider';
-import { dayParts, formatDay } from '@/lib/format';
+import { dayParts, formatDay, formatDayLabel } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
 
 interface Props {
@@ -63,7 +63,7 @@ export function RegistrationForm({ token, invite, header, after, onSaved, onStal
   const [dayId, setDayId] = useState<string | null>(initialDay);
   const [companions, setCompanions] = useState(Math.max(0, (invite.registration?.party_size ?? 1) - 1));
   const [consent, setConsent] = useState(false);
-  const [errors, setErrors] = useState<{ day?: string; consent?: string; form?: string }>({});
+  const [errors, setErrors] = useState<{ day?: string; full?: boolean; consent?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
 
   const tiles: DateTileOption[] = invite.days.map((d) => {
@@ -78,7 +78,7 @@ export function RegistrationForm({ token, invite, header, after, onSaved, onStal
       status,
       tone: !bookable ? 'danger' : almost ? 'warning' : 'ok',
       disabled: !bookable,
-      a11yLabel: `${d.label ? `${d.label}, ` : ''}${formatDay(d.day, locale)}, ${bookable ? t('form.dayFree', { free: d.free }) : t('form.dayFull')}`,
+      a11yLabel: `${d.label ? `${formatDayLabel(d.label, locale)}, ` : ''}${formatDay(d.day, locale)}, ${bookable ? d.free === 1 ? t('form.dayFreeOne') : t('form.dayFree', { free: d.free }) : t('form.dayFull')}`,
     };
   });
   const chosen = invite.days.find((d) => d.event_day_id === dayId);
@@ -87,6 +87,11 @@ export function RegistrationForm({ token, invite, header, after, onSaved, onStal
     return locale === 'de' ? `${p.dayNumber}. ${p.month}` : `${p.dayNumber} ${p.month}`;
   };
   const people = 1 + companions;
+  // Places this guest can still take on the chosen day (their own current booking counts as free).
+  const own = chosen && chosen.event_day_id === invite.registration?.event_day_id ? invite.registration.party_size : 0;
+  const room = (chosen?.free ?? 0) + own;
+  const fullError = room > 0 && room < people ? (room === 1 ? t('form.errorRoomOne') : t('form.errorRoom', { free: room })) : t('form.errorDayFull');
+  const clearDayError = () => setErrors((e) => ({ ...e, day: undefined, full: false }));
 
   const submit = async () => {
     const next: typeof errors = {};
@@ -111,7 +116,8 @@ export function RegistrationForm({ token, invite, header, after, onSaved, onStal
     } catch (e) {
       if (e instanceof ApiRequestError) {
         if (e.code === 'day_full') {
-          setErrors({ day: t('form.errorDayFull') });
+          // The text follows from the reloaded places: no place left, or fewer than this group needs.
+          setErrors({ full: true });
           onStale();
         } else if (e.code === 'registration_closed') {
           setErrors({ form: t('form.errorClosed') });
@@ -139,7 +145,7 @@ export function RegistrationForm({ token, invite, header, after, onSaved, onStal
         <Text variant="label" numberOfLines={1}>
           {chosen ? t('form.summary', { day: shortDay(chosen.day), count: people }) : t('form.summaryNone')}
         </Text>
-        {errors.form ? <ErrorText>{errors.form}</ErrorText> : chosen?.label ? <Text variant="muted">{chosen.label}</Text> : null}
+        {errors.form ? <ErrorText>{errors.form}</ErrorText> : chosen?.label ? <Text variant="muted">{formatDayLabel(chosen.label, locale)}</Text> : null}
       </View>
       <Button label={editing ? t('form.save') : t('form.submit')} onPress={submit} busy={busy} />
     </>
@@ -150,14 +156,14 @@ export function RegistrationForm({ token, invite, header, after, onSaved, onStal
       {header}
       <Card>
         <Text variant="title">{t('form.whenHeading')}</Text>
-        <DateTiles label={t('form.day')} value={dayId} options={tiles} onChange={setDayId} error={errors.day} />
+        <DateTiles label={t('form.day')} value={dayId} options={tiles} onChange={(v) => { setDayId(v); clearDayError(); }} error={errors.full ? fullError : errors.day} />
         {invite.event.companions_max > 0 ? (
           <Stepper
             label={t('form.companions')}
             value={companions}
             min={0}
             max={invite.event.companions_max}
-            onChange={setCompanions}
+            onChange={(v) => { setCompanions(v); clearDayError(); }}
             hint={t('form.companionsHint', { max: invite.event.companions_max })}
           />
         ) : null}

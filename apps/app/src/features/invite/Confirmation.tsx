@@ -5,7 +5,7 @@ import type { InviteDto } from '@/api/types';
 import { Button, Card, Divider, ErrorText, Notice, Row, Text } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { useI18n } from '@/i18n/I18nProvider';
-import { formatDay } from '@/lib/format';
+import { formatDay, formatDayLabel } from '@/lib/format';
 import { clearTicket } from '@/lib/ticketCache';
 import { useTheme } from '@/theme/ThemeProvider';
 import { TicketCard } from './TicketCard';
@@ -28,7 +28,7 @@ export function Confirmation({ token, invite, onEdit, onCancelled }: Props) {
   // Checked in at the door: the booking is final (the API refuses changes and cancellation too).
   const checkedIn = !!reg.checked_in_at;
   const day = invite.days.find((d) => d.event_day_id === reg.event_day_id);
-  const dayText = day?.label ? `${day.label} · ${formatDay(reg.day, locale)}` : formatDay(reg.day, locale);
+  const dayText = day?.label ? `${formatDayLabel(day.label, locale)} · ${formatDay(reg.day, locale)}` : formatDay(reg.day, locale);
 
   const cancel = async () => {
     setBusy(true);

@@ -12,6 +12,12 @@ export function formatDay(day: string, locale: Locale): string {
   }
 }
 
+/** Day name for guests and the door team: the standard "Day 1" / "Tag 1" follows the language, own names stay as typed. */
+export function formatDayLabel(label: string, locale: Locale): string {
+  const n = /^(?:Day|Tag) (\d+)$/i.exec(label.trim())?.[1];
+  return n ? `${locale === 'de' ? 'Tag' : 'Day'} ${n}` : label;
+}
+
 /** Parts for a date tile: "MI" / "24" / "Feb". */
 export function dayParts(day: string, locale: Locale): { weekday: string; dayNumber: string; month: string } {
   try {

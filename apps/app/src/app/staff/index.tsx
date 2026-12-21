@@ -19,7 +19,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { useI18n } from '@/i18n/I18nProvider';
-import { dayParts, formatDay, formatDayRange } from '@/lib/format';
+import { dayParts, formatDay, formatDayLabel, formatDayRange } from '@/lib/format';
 import { getPref, setPref } from '@/lib/prefs';
 import { saveCsv } from '@/lib/saveCsv';
 import { localToday, useStaff, type StaffSession } from '@/features/staff/StaffProvider';
@@ -223,9 +223,9 @@ function Dashboard() {
           options={session.days.map((d) => ({
             value: d.event_day_id,
             ...dayParts(d.day, locale),
-            status: d.day === today ? t('staff.today') : d.label ?? '',
+            status: d.day === today ? t('staff.today') : d.label ? formatDayLabel(d.label, locale) : '',
             tone: 'ok',
-            a11yLabel: `${d.label ? `${d.label}, ` : ''}${formatDay(d.day, locale)}${d.day === today ? `, ${t('staff.today')}` : ''}`,
+            a11yLabel: `${d.label ? `${formatDayLabel(d.label, locale)}, ` : ''}${formatDay(d.day, locale)}${d.day === today ? `, ${t('staff.today')}` : ''}`,
           }))}
         />
       ) : null}
