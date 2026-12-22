@@ -21,11 +21,13 @@ import {
 import { useI18n } from '@/i18n/I18nProvider';
 import { dayParts, formatDay, formatDayLabel, formatDayRange } from '@/lib/format';
 import { getPref, setPref } from '@/lib/prefs';
-import { saveCsv } from '@/lib/saveCsv';
+import { canShareCsv, CSV_FOLDER_CHOICE, saveCsv, type CsvMode } from '@/lib/saveCsv';
 import { localToday, useStaff, type StaffSession } from '@/features/staff/StaffProvider';
 import type { Overview, StaffEventOption } from '@/features/staff/types';
 import { UndoLast } from '@/features/staff/UndoLast';
 import { useTheme } from '@/theme/ThemeProvider';
+import { useToast } from '@/components/Toast';
+import { notifyDone } from '@/lib/notify';
 
 /** Team area (/staff, "Team" in the app): PIN login, then the door overview. */
 export default function StaffHome() {
@@ -158,7 +160,10 @@ function Dashboard() {
   const [ov, setOv] = useState<Overview | null>(null);
   const [offline, setOffline] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvBusy, setCsvBusy] = useState<CsvMode | null>(null);
+  const [savedToFolder, setSavedToFolder] = useState(false);
+  const { toast, show: showToast } = useToast(4000);
+  const [shareable] = useState(canShareCsv);
 
   const refresh = useCallback(async () => {
     if (!dayId) return;
@@ -186,9 +191,9 @@ function Dashboard() {
     new Intl.DateTimeFormat(locale === 'de' ? 'de-DE' : 'en-GB', { timeZone: session.event.timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
   const selected = session.days.find((d) => d.event_day_id === dayId);
 
-  const downloadDayList = async () => {
+  const dayList = async (mode: CsvMode, pickFolder = false) => {
     if (!dayId) return;
-    setCsvBusy(true);
+    setCsvBusy(mode);
     setNotice(null);
     try {
       const csv = await staffFetch<string>(
@@ -196,12 +201,21 @@ function Dashboard() {
         `/v1/staff/export/day.csv?event_day_id=${dayId}&sep=${locale === 'en' ? 'comma' : 'semicolon'}`,
         { text: true },
       );
-      await saveCsv(`day-${selected?.day ?? 'day'}.csv`, csv);
-      setNotice(t('staff.dayListDone'));
+      const filename = `day-${selected?.day ?? 'day'}.csv`;
+      const res = await saveCsv(filename, csv, mode, { pickFolder });
+      if (res.status === 'saved') {
+        const msg = res.folder ? t('staff.dayListSavedIn', { folder: res.folder }) : t('staff.dayListDone');
+        setNotice(msg);
+        showToast(msg);
+        void notifyDone(t('staff.dayListNotifyTitle'), res.folder ? `${filename} · ${res.folder}` : filename);
+        setSavedToFolder(CSV_FOLDER_CHOICE);
+      }
     } catch (e) {
-      setNotice(e instanceof ApiRequestError && e.code === 'network_error' ? t('error.network') : t('form.errorGeneric'));
+      const msg = e instanceof ApiRequestError && e.code === 'network_error' ? t('error.network') : t('form.errorGeneric');
+      setNotice(msg);
+      showToast(msg, 'danger');
     } finally {
-      setCsvBusy(false);
+      setCsvBusy(null);
     }
   };
 
@@ -253,9 +267,14 @@ function Dashboard() {
       <ActionRow icon="scan" label={t('staff.scan')} tone="primary" onPress={() => router.push('/staff/scan')} />
       <ActionRow icon="search" label={t('staff.search')} onPress={() => router.push('/staff/search')} />
       <UndoLast onDone={() => void refresh()} />
-      <ActionRow icon="download" label={t('staff.dayList')} onPress={downloadDayList} busy={csvBusy} />
+      <ActionRow icon="download" label={t('staff.dayList')} onPress={() => void dayList('save')} busy={csvBusy === 'save'} />
+      {shareable ? <ActionRow icon="share" label={t('staff.dayListShare')} onPress={() => void dayList('share')} busy={csvBusy === 'share'} /> : null}
       {notice ? <Notice tone="ok">{notice}</Notice> : null}
+      {notice && savedToFolder ? (
+        <Button label={t('staff.dayListFolder')} icon="download" variant="ghost" onPress={() => void dayList('save', true)} />
+      ) : null}
       <Button label={t('staff.logout')} icon="logout" variant="ghost" onPress={() => void logout()} />
+      {toast}
     </Screen>
   );
 }

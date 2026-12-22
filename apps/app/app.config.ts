@@ -71,6 +71,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     './plugins/withReleaseSigning',
     'expo-secure-store',
     'expo-localization',
+    // Local notifications only (e.g. "Day list downloaded"); no push service.
+    ['expo-notifications', { icon: './assets/android-icon-monochrome.png' }],
     [
       'expo-camera',
       {

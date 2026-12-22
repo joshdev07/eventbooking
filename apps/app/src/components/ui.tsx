@@ -58,6 +58,7 @@ export function Screen({
   footer,
   wide = false,
   onRefresh,
+  headerRight,
 }: {
   children: ReactNode;
   /** Small title in the top bar. */
@@ -73,6 +74,8 @@ export function Screen({
   wide?: boolean;
   /** Swipe down to reload (native apps; browsers have their own reload). */
   onRefresh?: () => Promise<void>;
+  /** Extra button at the right end of the top bar (admin menu on phones). */
+  headerRight?: ReactNode;
 }) {
   const { theme } = useTheme();
   const maxWidth = wide ? WIDE_MAX_WIDTH : MAX_WIDTH;
@@ -120,7 +123,7 @@ export function Screen({
   }, []);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} edges={['top', 'left', 'right']}>
-      <TopBar title={title} onBack={onBack} showSettings={showSettings} showHome={showHome} maxWidth={maxWidth} />
+      <TopBar title={title} onBack={onBack} showSettings={showSettings} showHome={showHome} maxWidth={maxWidth} right={headerRight} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
         ref={scrollRef}
@@ -144,7 +147,7 @@ export function Screen({
   );
 }
 
-function TopBar({ title, onBack, showSettings, showHome, maxWidth }: { title?: string; onBack?: () => void; showSettings: boolean; showHome: boolean; maxWidth: number }) {
+function TopBar({ title, onBack, showSettings, showHome, maxWidth, right }: { title?: string; onBack?: () => void; showSettings: boolean; showHome: boolean; maxWidth: number; right?: ReactNode }) {
   const { theme } = useTheme();
   const { t } = useI18n();
   const router = useRouter();
@@ -183,6 +186,7 @@ function TopBar({ title, onBack, showSettings, showHome, maxWidth }: { title?: s
         </RNText>
         {showHome ? <IconButton icon="home" label={t('nav.home')} onPress={goHome} /> : null}
         {showSettings ? <IconButton icon="settings" label={t('nav.settings')} onPress={() => router.push('/settings')} /> : null}
+        {right}
       </View>
     </View>
   );
@@ -468,29 +472,59 @@ export function TextField({
   ...props
 }: TextInputProps & { label: string; error?: string | null; hint?: string; large?: boolean }) {
   const { theme } = useTheme();
+  const { t, locale } = useI18n();
   const editable = props.editable !== false;
+  // Password and PIN fields get an eye button to show or hide what was typed.
+  const secret = !!props.secureTextEntry;
+  const [shown, setShown] = useState(false);
+  const eyeSpace = secret ? 48 : 0;
   return (
     <View style={{ gap: theme.space(0.75) }}>
       <Text variant="label" style={{ fontSize: theme.font.small }}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        placeholderTextColor={theme.colors.muted}
-        style={{
-          minHeight: large ? 64 : 52,
-          borderWidth: 1.5,
-          borderColor: error ? theme.colors.danger : theme.colors.line,
-          borderRadius: theme.radius.md,
-          paddingHorizontal: theme.space(2),
-          fontSize: large ? 26 : theme.font.body,
-          fontWeight: large ? '700' : '400',
-          letterSpacing: large ? 3 : 0,
-          textAlign: large ? 'center' : 'left',
-          color: editable ? theme.colors.text : theme.colors.muted,
-          backgroundColor: editable ? theme.colors.card : theme.colors.background,
-        }}
-        {...props}
-      />
+      <View style={{ justifyContent: 'center' }}>
+        <TextInput
+          accessibilityLabel={label}
+          accessibilityHint={hint}
+          placeholderTextColor={theme.colors.muted}
+          style={{
+            minHeight: large ? 64 : 52,
+            borderWidth: 1.5,
+            borderColor: error ? theme.colors.danger : theme.colors.line,
+            borderRadius: theme.radius.md,
+            paddingLeft: theme.space(2) + (large ? eyeSpace : 0),
+            paddingRight: theme.space(2) + eyeSpace,
+            fontSize: large ? 26 : theme.font.body,
+            fontWeight: large ? '700' : '400',
+            letterSpacing: large ? 3 : 0,
+            textAlign: large ? 'center' : 'left',
+            color: editable ? theme.colors.text : theme.colors.muted,
+            backgroundColor: editable ? theme.colors.card : theme.colors.background,
+          }}
+          {...props}
+          secureTextEntry={secret && !shown}
+        />
+        {secret ? (
+          <Pressable
+            role="button"
+            aria-pressed={shown}
+            accessibilityLabel={t(shown ? 'field.hide' : 'field.show', { label: locale === 'en' ? label.charAt(0).toLowerCase() + label.slice(1) : label })}
+            onPress={() => setShown((s) => !s)}
+            hitSlop={4}
+            style={({ pressed }) => ({
+              position: 'absolute',
+              right: 4,
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: pressed ? theme.colors.primarySoft : 'transparent',
+            })}
+          >
+            <Icon name={shown ? 'eyeOff' : 'eye'} size={22} color={theme.colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
       {hint ? <Text variant="muted">{hint}</Text> : null}
       {error ? <ErrorText>{error}</ErrorText> : null}
     </View>
